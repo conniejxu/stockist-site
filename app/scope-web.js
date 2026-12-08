@@ -308,9 +308,15 @@ export function install(C) {
       const p = S.purch.find((y) => y.id === pid), fx = (x.currency || "USD") === (p.currency || "USD") ? 1 : null;
       if (fx == null) return msg("blMsg", `This bill is in ${x.currency} and the order is in ${p.currency}. Add it by hand under Edit costs for now.`);
       const kinds = { freight: "freight", duty: "duty", fees: "fees", product: "other", other: "other" };
+      // Claim the bill first (only while it's still a draft), so a double tap or a retry can't add its costs twice.
+      const claim = await sb.from("stockist_invoices").update({ status: "applied", purchase_id: pid, applied_at: new Date().toISOString() }).eq("id", id).eq("status", "draft").select("id");
+      if (claim.error) return msg("blMsg", claim.error.message);
+      if (!claim.data?.length) { await C.load(); openBills(bid); return msg("blMsg", "This bill was already added."); }
       const r = await sb.from("profitist_purchase_lines").insert(x.lines.filter((l) => Number(l.amount)).map((l) => ({ purchase_id: pid, kind: kinds[l.kind] ?? "other", description: `${x.vendor}: ${l.description}`.slice(0, 200), qty: 0, amount: Number(l.amount) })));
-      if (r.error) return msg("blMsg", r.error.message);
-      await sb.from("stockist_invoices").update({ status: "applied", purchase_id: pid, applied_at: new Date().toISOString() }).eq("id", id);
+      if (r.error) {
+        await sb.from("stockist_invoices").update({ status: "draft", applied_at: null }).eq("id", id);
+        return msg("blMsg", r.error.message);
+      }
       await sb.from("profitist_journey_events").insert({ purchase_id: pid, source: "owner", note: `Bill added: ${x.vendor} ${usd(x.total ?? 0, 2)}` });
       await C.load(); C.draw(); openBills(bid); msg("blMsg", "Added. Landed cost now includes it.");
     });
