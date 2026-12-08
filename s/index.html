@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Order update · The Stockist</title>
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F5F1EA;--card:#FFFDF9;--ink:#1B2238;--mute:#6B6875;--line:#E5DED2;--up:#2F6B55;--down:#A33A2B}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.5 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;padding:calc(28px + env(safe-area-inset-top)) 20px 48px}
+main{max-width:560px;margin:0 auto}
+h1{font:400 40px/1.05 "Instrument Serif",Georgia,serif;letter-spacing:-.01em;margin-bottom:6px}
+h1 i{font-style:italic}
+.sub{color:var(--mute);margin-bottom:22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px}
+h2{font-size:13px;font-weight:600;color:var(--mute);margin-bottom:10px}
+.items div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line)}
+.items div:first-child{border-top:0}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{padding:9px 14px;border-radius:999px;border:1px solid var(--line);background:#fff;cursor:pointer;font:inherit;font-size:14px}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+label{display:block;font-size:13px;color:var(--mute);margin-top:12px}
+input,textarea{display:block;width:100%;margin-top:5px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font:inherit;font-size:15px;color:var(--ink)}
+textarea{min-height:80px;resize:vertical}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn{margin-top:16px;width:100%;padding:13px 18px;border-radius:999px;background:var(--ink);color:var(--bg);border:0;font:inherit;font-weight:500;cursor:pointer}
+.btn:disabled{opacity:.5}
+.msg{margin-top:12px;font-size:14px;color:var(--mute);text-align:center}
+.msg.ok{color:var(--up)}.msg.err{color:var(--down)}
+.hide{display:none}
+footer{margin-top:26px;font-size:12px;color:var(--mute);text-align:center}
+</style>
+</head>
+<body>
+<main>
+  <h1>Order <i>update</i></h1>
+  <p class="sub" id="sub">Loading your order…</p>
+  <div id="body" class="hide">
+    <div class="card"><h2>Items</h2><div class="items" id="items"></div></div>
+    <div class="card">
+      <h2>Where is this order now?</h2>
+      <div class="chips" id="stage">
+        <button class="chip" data-s="production">In production</button>
+        <button class="chip" data-s="ready">Ready to ship</button>
+        <button class="chip" data-s="shipped">Shipped</button>
+      </div>
+      <div class="row"><label>Ready date<input id="ready_on" type="date"></label><label>Ship date<input id="shipped_on" type="date"></label></div>
+    </div>
+    <div class="card">
+      <h2>Cartons and sizes</h2>
+      <div class="row"><label>Cartons<input id="cartons" type="number" min="0" step="1" inputmode="numeric"></label><label>Total volume (m³)<input id="cbm" type="number" min="0" step="0.01" inputmode="decimal"></label></div>
+      <label>Total gross weight (kg)<input id="weight_kg" type="number" min="0" step="0.1" inputmode="decimal"></label>
+    </div>
+    <div class="card">
+      <h2>Tracking, once shipped</h2>
+      <label>Courier tracking number (express or air)<input id="tracking_no" maxlength="60" autocomplete="off"></label>
+      <div class="row"><label>Bill of lading (sea)<input id="bill_of_lading" maxlength="40" autocomplete="off"></label><label>Container number<input id="container_no" maxlength="20" autocomplete="off"></label></div>
+      <label>Shipping line code (SCAC), for example MAEU or COSU<input id="carrier_scac" maxlength="4" autocomplete="off"></label>
+    </div>
+    <div class="card"><h2>Anything else we should know?</h2><textarea id="note" maxlength="600" placeholder="Delays, changes, or questions"></textarea></div>
+    <button class="btn" id="save">Send update</button>
+    <p class="msg" id="msg"></p>
+  </div>
+  <footer>This page only shows and updates this one order, with no sign-in needed. Sent through <a href="../" style="color:inherit">The Stockist</a>.</footer>
+</main>
+<script>
+const FN = "https://bkrhwgffmqufqlpgsssj.supabase.co/functions/v1/stockist";
+const KEY = "sb_publishable_-LWGYK6tH8J8PkJgu-_YEw_-Fl0L4aG";
+const token = location.hash.slice(1);
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let stage = "production";
+const call = (body) => fetch(FN, { method: "POST", headers: { "content-type": "application/json", apikey: KEY }, body: JSON.stringify({ token, ...body }) }).then((r) => r.json()).catch(() => ({ error: "Network problem. Try again." }));
+const fields = ["ready_on", "shipped_on", "cartons", "cbm", "weight_kg", "tracking_no", "bill_of_lading", "container_no", "carrier_scac"];
+function pick(s) { stage = s; document.querySelectorAll("#stage .chip").forEach((b) => b.classList.toggle("on", b.dataset.s === s)); }
+$("stage").onclick = (e) => { const b = e.target.closest("[data-s]"); if (b) pick(b.dataset.s); };
+(async () => {
+  if (!/^[0-9a-f]{36}$/.test(token)) { $("sub").textContent = "This link isn't complete. Open the full link you were sent."; return; }
+  const r = await call({ action: "supplier_get" });
+  if (r.error) { $("sub").textContent = r.error; return; }
+  $("sub").textContent = [r.order.supplier, r.order.order_ref ? "Order " + r.order.order_ref : ""].filter(Boolean).join(" · ") || "Your order";
+  $("items").innerHTML = r.items.length ? r.items.map((i) => `<div><span>${esc(i.description || "Item")}</span><b>${esc(i.qty)}</b></div>`).join("") : "<div><span>Items are listed on the order.</span></div>";
+  const j = r.journey ?? {};
+  pick(["in_transit", "at_port", "at_warehouse", "selling", "sold_out"].includes(j.stage) ? "shipped" : j.stage === "ready" ? "ready" : "production");
+  for (const f of fields) if (j[f] != null) $(f).value = j[f];
+  $("body").classList.remove("hide");
+})();
+$("save").onclick = async () => {
+  const body = { action: "supplier_save", stage, note: $("note").value };
+  for (const f of fields) body[f] = $(f).value.trim();
+  $("save").disabled = true; $("msg").className = "msg"; $("msg").textContent = "Sending…";
+  const r = await call(body);
+  $("save").disabled = false;
+  if (r.error) { $("msg").className = "msg err"; $("msg").textContent = r.error; return; }
+  $("msg").className = "msg ok"; $("msg").textContent = "Thank you. Your update was sent."; $("note").value = "";
+};
+</script>
+</body>
+</html>

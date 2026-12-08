@@ -1,0 +1,39 @@
+:root{--bg:#F5F1EA;--card:#FFFDF9;--ink:#1B2238;--mute:#6B6875;--line:#E5DED2;--kraft:#B97A3E;--kraftSoft:#F4E6D4}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.6 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:"Instrument Serif",Georgia,serif;font-weight:400;letter-spacing:-.01em;text-wrap:balance}
+h1 i,h2 i,h3 i,.word i{font-style:italic}
+p,li{text-wrap:pretty}
+a{color:var(--ink)}
+.wrap{max-width:1040px;margin:0 auto;padding:0 22px}
+header .wrap{display:flex;align-items:center;gap:10px;padding-top:18px;padding-bottom:10px}
+header img{width:34px;height:34px;border-radius:8px}
+.word{font:400 26px/1 "Instrument Serif",Georgia,serif;text-decoration:none}
+header nav{margin-left:auto;display:flex;gap:18px;font-size:14px}
+header nav a{text-decoration:none;color:var(--mute)}
+.btn{display:inline-block;padding:12px 22px;border-radius:999px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:500;font-size:15px}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.hero{padding:70px 0 40px;text-align:center}
+.hero h1{font-size:clamp(46px,7vw,82px);line-height:1.02;max-width:880px;margin:0 auto 18px}
+.hero p{max-width:620px;margin:0 auto 26px;color:var(--mute);font-size:18px}
+.hero .btns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.free{display:inline-block;margin-top:18px;background:var(--kraftSoft);padding:8px 14px;border-radius:999px;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin:30px 0 50px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px}
+.card h3{font-size:28px;line-height:1.1;margin-bottom:6px}
+.card p{color:var(--mute);font-size:15px}
+.journey{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:10px 0 50px}
+.journey span{padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:14px}
+.journey span.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+section h2{font-size:44px;line-height:1.05;text-align:center;margin-bottom:8px}
+section .sub{text-align:center;color:var(--mute);max-width:620px;margin:0 auto}
+.note{font-size:14px;color:var(--mute);text-align:center;max-width:640px;margin:0 auto 60px}
+main.doc .wrap{max-width:740px;padding-top:30px;padding-bottom:50px}
+main.doc h1{font-size:52px;line-height:1.05;margin-bottom:6px}
+main.doc h2{font-size:28px;margin:30px 0 8px}
+main.doc p,main.doc li{margin-bottom:10px}
+main.doc ul{padding-left:22px}
+.small{font-size:13px;color:var(--mute)}
+footer{border-top:1px solid var(--line);padding:22px 0 40px;font-size:13px;color:var(--mute)}
+footer a{color:var(--mute)}
+@media (max-width:640px){header nav{gap:12px}section h2{font-size:36px}}

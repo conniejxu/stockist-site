@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>The Stockist</title>
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Stockist">
+<meta name="theme-color" content="#F5F1EA">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- first open: free, sample mode, sign in -->
+<section id="welcome" class="gate hide">
+  <img src="../icon.svg" alt="" class="gicon">
+  <h1>The Stock<i>ist</i></h1>
+  <p class="lede">Follow every supplier order from the factory floor to the last sale, with landed cost, duties, and reorders in one place.</p>
+  <div class="free"><b>Free to use.</b> No card, no trial clock. Paid plans only add more orders, channels, and team seats.</div>
+  <div class="gbtns"><button class="btn" id="goSignin">Start free</button><button class="btn ghost" id="goDemo">Look around with sample data</button></div>
+  <p class="fine">Already have an account? <button class="link" id="goSignin2">Sign in</button></p>
+</section>
+
+<section id="signin" class="gate hide">
+  <img src="../icon.svg" alt="" class="gicon">
+  <h1>Sign <i>in</i></h1>
+  <p class="lede" id="siLede">We'll email you a 6-digit code. New here? The same code starts your free account.</p>
+  <div id="siEmail"><input id="em" type="email" autocomplete="email" placeholder="you@yourbrand.com"><button class="btn wide" id="sendCode">Email me a code</button></div>
+  <div id="siCode" class="hide"><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code"><button class="btn wide" id="verify">Sign in</button><button class="link" id="back">Use another email</button></div>
+  <p class="msg" id="siMsg"></p>
+</section>
+
+<section id="newws" class="gate hide">
+  <img src="../icon.svg" alt="" class="gicon">
+  <h1>Your <i>brand</i></h1>
+  <p class="lede">Name the brand whose stock you'll follow. You can add more brands later.</p>
+  <input id="wsName" placeholder="Brand name" maxlength="80"><button class="btn wide" id="wsMake">Start free</button>
+  <p class="msg" id="wsMsg"></p>
+</section>
+
+<div id="app" class="hide">
+  <header class="top">
+    <div class="brand"><img src="../icon.svg" alt=""><span class="word">The Stock<i>ist</i></span></div>
+    <div class="ws"><select id="wsPick" aria-label="Brand"></select><span class="pill" id="planPill"></span></div>
+  </header>
+  <div class="demo hide" id="demoBar">Sample data, so feel free to click around. <button class="link" id="demoExit">Start free with your own</button></div>
+  <nav class="tabs" id="tabs"></nav>
+  <main id="view"></main>
+  <footer class="foot">The Stock<i>ist</i> · <a href="mailto:hello@stockist.app">hello@stockist.app</a> · <a href="../privacy/">Privacy</a> · <a href="../terms/">Terms</a></footer>
+</div>
+
+<div id="evBg" class="hide"><aside id="ev" role="dialog" aria-modal="true"></aside></div>
+<div id="tipPop" class="hide" role="tooltip"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
