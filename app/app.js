@@ -2,10 +2,11 @@
 // Reads with the signed-in user's session (RLS does the scoping); a few writes go through the `stockist` function.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { STAGES, MODES, spreadLanded, dutyEstimate, compareShippers, reorder, leadTime, threePL } from "./journey-lib.js";
+import { install } from "./scope-web.js";
 
 const SB = "https://bkrhwgffmqufqlpgsssj.supabase.co", KEY = "sb_publishable_-LWGYK6tH8J8PkJgu-_YEw_-Fl0L4aG";
 const FN = SB + "/functions/v1/stockist";
-const VERSION = "1.0";
+const VERSION = "1.1";
 const sb = createClient(SB, KEY, { auth: { persistSession: true, storageKey: "stockist.auth" } });
 
 // ---------- helpers ----------
@@ -24,6 +25,7 @@ const PLAN_NAME = { free: "Free", starter: "Starter", growth: "Growth", pro: "Pr
 
 // ---------- info tips: every other app we name, and every term a new brand may not know ----------
 const TIPS = {
+  score: ["Supplier score", "Out of 100, from quality checks passed, defect rate, shipping on time, and sample ratings. Blank until there is something to score."],
   profitist: ["The Profitist", "Our money and business dashboard. If you use it, your orders here are the same ones in its Stock journey tab, kept in sync."],
   landed: ["Landed cost", "What one unit really cost by the time it reached you: the factory price plus freight, duties, and fees, spread across the order."],
   hts: ["HTS code", "The 10-digit code US Customs uses to set a product's duty rate. Your customs broker can confirm the right one."],
@@ -110,7 +112,7 @@ $("wsMake").onclick = async () => {
 };
 
 // ---------- shell ----------
-const TABS = [["orders", "Orders"], ["stock", "Stock and reorders"], ["products", "Products"], ["duties", "Duties"], ["ship", "Shipping compare"], ["pl", "3PL check"], ["people", "People"], ["settings", "Plan and settings"]];
+const TABS = [["orders", "Orders"], ["stock", "Stock and reorders"], ["sourcing", "Sourcing"], ["wholesale", "Wholesale"], ["cash", "Cash"], ["products", "Products"], ["duties", "Duties"], ["ship", "Shipping compare"], ["pl", "3PL check"], ["people", "People"], ["settings", "Plan and settings"]];
 function drawShell() {
   $("demoBar").classList.toggle("hide", !S.demo);
   $("wsPick").innerHTML = S.wss.map((w) => `<option value="${esc(w.id)}" ${w.id === S.ws ? "selected" : ""}>${esc(w.name)}</option>`).join("") + (S.demo ? "" : `<option value="__new">Add a brand…</option>`);
@@ -146,9 +148,10 @@ async function load() {
   // Sales: only the home brand has store orders today (from The Profitist's store sync). Others connect stores later.
   S.sales = [];
   if (W()?.is_home) {
-    const r = await pageAll(() => sb.from("profitist_order_lines").select("business_id,day,channel,kind,sku,qty,variant_id").gte("day", addDays(today(), -60))).catch(() => []);
+    const r = await pageAll(() => sb.from("profitist_order_lines").select("business_id,day,channel,kind,sku,qty,variant_id,net").gte("day", addDays(today(), -60))).catch(() => []);
     S.sales = r;
   }
+  await X.load();
   S.loaded = true;
 }
 
@@ -177,6 +180,9 @@ function salesPace() {
 const xBtn = `<button class="x" id="evX" aria-label="Close">×</button>`;
 function openDrawer(html) { $("ev").innerHTML = html; $("evBg").classList.remove("hide"); document.body.style.overflow = "hidden"; $("ev").scrollTop = 0; $("evX").onclick = closeDrawer; }
 function closeDrawer() { $("evBg").classList.add("hide"); document.body.style.overflow = ""; }
+// Sourcing, payments and cash, QC, receiving, bills, wholesale, and smarter reorders (scope-web.js)
+const X = install({ S, $, esc, usd, int, today, addDays, fmtDay, tip, openDrawer, closeDrawer, xBtn, canEdit, W, sb, call, TIPS,
+  live, jOf, linesOf, unitsOf, prodName, partner, salesPace, leadTime, load, draw, drawShell, openPartner });
 $("evBg").onclick = (e) => { if (e.target === $("evBg")) closeDrawer(); };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
 const stagePill = (s) => `<span class="pill ${s === "selling" || s === "at_warehouse" ? "up" : s === "at_port" || s === "in_transit" ? "warn" : ""}">${esc(STAGE[s] ?? s)}</span>`;
@@ -185,13 +191,14 @@ async function save(table, fn) { if (S.demo) return null; const r = await fn(sb.
 // ---------- views ----------
 function draw() {
   const v = $("view");
-  const views = { orders: vOrders, stock: vStock, products: vProducts, duties: vDuties, ship: vShip, pl: vPL, people: vPeople, settings: vSettings };
+  const views = { orders: vOrders, stock: vStock, products: vProducts, duties: vDuties, ship: vShip, pl: vPL, people: vPeople, settings: vSettings, ...X.views };
   v.innerHTML = (views[S.view] ?? vOrders)();
   v.querySelectorAll("[data-open]").forEach((el) => el.onclick = () => {
     const [k, id] = el.dataset.open.split(":");
     ({ order: openOrder, hts: openHts, partner: openPartner, product: openProduct })[k]?.(id);
   });
-  ({ orders: wireOrders, ship: wireShip, pl: wirePL, people: wirePeople, settings: wireSettings, products: wireProducts, duties: wireDuties })[S.view]?.();
+  ({ orders: wireOrders, ship: wireShip, pl: wirePL, people: wirePeople, settings: wireSettings, products: wireProducts, duties: wireDuties, ...X.wires })[S.view]?.();
+  if (S.view === "orders") X.wireNeeds();
 }
 
 function vOrders() {
@@ -199,7 +206,7 @@ function vOrders() {
   const units = onWay.reduce((a, b) => a + unitsOf(b.id), 0);
   const value = onWay.reduce((a, b) => a + landedFor(b.id).reduce((x, y) => x + y.total, 0), 0);
   const nextDue = onWay.map((b) => jOf(b.id).eta).filter(Boolean).sort()[0];
-  const head = `<h2 class="sec">Your <i>orders</i></h2><p class="sub">Every supplier order, from the factory to your shelf. Tap one to update where it is, its sizes, and its tracking.</p>
+  const head = `<h2 class="sec">Your <i>orders</i></h2><p class="sub">Every supplier order, from the factory to your shelf. Tap one to update where it is, its sizes, and its tracking.</p>${X.needsYou()}
   <div class="kpis"><div class="kpi"><b>${int(onWay.length)}</b><span>On the way${tip("open")}</span></div><div class="kpi"><b>${int(units)}</b><span>Units on the way</span></div>${canEdit() ? `<div class="kpi"><b>${usd(value)}</b><span>Landed value${tip("landed")}</span></div>` : ""}<div class="kpi"><b>${nextDue ? fmtDay(nextDue) : "None"}</b><span>Next arrival</span></div></div>
   ${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addOrder">Add a supplier order</button></div>` : ""}`;
   if (!L.length) return head + `<div class="card empty"><h3>No orders <i>yet</i></h3>Add your first supplier order with what you bought and what you paid. Freight and duties can come later.</div>`;
@@ -272,9 +279,11 @@ function openOrder(bid) {
   <label class="f">Notes<input id="jNotes" value="${esc(j.notes ?? "")}"></label>
   ${ed ? `<label class="f" style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="jFinal" ${j.landed_final ? "checked" : ""} style="width:auto">All freight, duty, and fee bills are in, so landed cost is final</label>` : ""}
   <div class="btns"><button class="btn" id="jSave">Save</button>${ed ? `<button class="btn ghost" id="jLink">Copy supplier link</button>` : ""}<button class="btn ghost" id="jTrack">Track container</button>${ed ? `<button class="btn ghost" id="jCosts">Edit costs</button>` : ""}</div><div class="msg" id="jMsg"></div>
+  ${X.orderSummary(bid)}${X.orderBtns(bid)}
   ${ed ? `<h4>Landed cost per unit${tip("landed")}</h4>${Lc.length ? `<div class="tw"><table><tr><th>Product</th><th class="num">Units</th><th class="num">Per unit</th><th class="num">Total</th></tr>${Lc.map((x) => `<tr><td>${esc(prodName(x.product_id) || x.description || "Product")}</td><td class="num">${int(x.qty)}</td><td class="num">${usd(x.unit_cost, 2)}</td><td class="num">${usd(x.total, 2)}</td></tr>`).join("")}</table></div>` : `<div class="item">Add product lines with Edit costs to see landed cost.</div>`}
   <div class="item">Freight ${usd(extra("freight"), 2)} · Duties ${usd(extra("duty"), 2)} · Fees ${usd(extra("fees"), 2)}<small>${dEst ? `Duty estimate from your HTS codes${tip("hts")}: ${usd(dEst.total, 2)} (duty ${usd(dEst.duty, 2)}, processing fee ${usd(dEst.mpf, 2)}${dEst.hmf ? `, harbor fee ${usd(dEst.hmf, 2)}` : ""}). It's an estimate, so confirm with your broker.` : "Set HTS codes under Duties to see a duty estimate."}</small></div>` : ""}
   ${ev.length ? `<h4>History</h4>${ev.map((e) => `<div class="item">${esc(e.note || STAGE[e.stage] || "")}<small>${fmtDay(String(e.at).slice(0, 10))} · ${e.source === "supplier" ? "From the supplier" : e.source === "tracking" ? "From tracking" : "Your team"}</small></div>`).join("")}` : ""}`);
+  X.wireOrderExtras();
   $("jSt").onclick = (e) => { const x = e.target.closest("[data-s]"); if (!x) return; j.stage = x.dataset.s; $("jSt").querySelectorAll("[data-s]").forEach((y) => y.classList.toggle("on", y === x)); };
   if ($("jCosts")) $("jCosts").onclick = () => openNewOrder(bid);
   $("jSave").onclick = async () => {
@@ -457,7 +466,7 @@ function vPeople() {
   const unlisted = [...new Set(S.purch.map((b) => b.supplier).filter((s) => s && !known.has(s.toLowerCase())))];
   return `<h2 class="sec">Your <i>people</i></h2><p class="sub">Factories, trading companies, agents, forwarders, and 3PLs${tip("3pl")}: who made what, what they charged, and how long their orders took.</p>
   ${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addP">Add a partner</button></div>` : ""}
-  ${S.partners.length ? `<div class="card tw"><table><tr><th>Name</th><th>Kind</th><th>Where</th><th class="num">Orders</th>${canEdit() ? `<th class="num">Spent</th>` : ""}<th class="num">Days to arrive</th></tr>${S.partners.map((p) => { const s = stats(p); return `<tr data-open="partner:${esc(p.id)}"><td>${esc(p.name)}<small>${esc(p.makes || "")}</small></td><td>${esc(PKIND[p.kind] ?? p.kind)}</td><td>${esc([p.city, p.country].filter(Boolean).join(", "))}</td><td class="num">${s.n || ""}</td>${canEdit() ? `<td class="num">${s.spent ? usd(s.spent) : ""}</td>` : ""}<td class="num">${s.lead ?? ""}</td></tr>`; }).join("")}</table></div>` : `<div class="card empty"><h3>No partners <i>yet</i></h3>Add the factories and forwarders you work with.</div>`}
+  ${S.partners.length ? `<div class="card tw"><table><tr><th>Name</th><th>Kind</th><th>Where</th><th class="num">Orders</th>${canEdit() ? `<th class="num">Spent</th>` : ""}<th class="num">Days to arrive</th><th class="num">Score${tip("score")}</th></tr>${S.partners.map((p) => { const s = stats(p); return `<tr data-open="partner:${esc(p.id)}"><td>${esc(p.name)}<small>${esc(p.makes || "")}</small></td><td>${esc(PKIND[p.kind] ?? p.kind)}</td><td>${esc([p.city, p.country].filter(Boolean).join(", "))}</td><td class="num">${s.n || ""}</td>${canEdit() ? `<td class="num">${s.spent ? usd(s.spent) : ""}</td>` : ""}<td class="num">${s.lead ?? ""}</td><td class="num">${(() => { const sc = X.partnerScore(p); return sc == null ? "" : sc; })()}</td></tr>`; }).join("")}</table></div>` : `<div class="card empty"><h3>No partners <i>yet</i></h3>Add the factories and forwarders you work with.</div>`}
   ${unlisted.length && canEdit() ? `<p class="note">Suppliers on your orders that aren't listed yet: ${unlisted.slice(0, 12).map((s) => `<button class="link" data-newp="${esc(s)}">${esc(s)}</button>`).join(", ")}</p>` : ""}`;
 }
 function wirePeople() {
@@ -532,6 +541,12 @@ function wireSettings() {
 // ---------- what's new: once per update (fresh accounts see nothing) ----------
 const WHATS_NEW = [
   // Add the newest update at the top: { v: "1.1", items: ["…", "…", "…"] }
+  { v: "1.1", items: [
+    "Sourcing: compare factory quotes side by side, and track samples from asked for to approved.",
+    "Cash: see deposits, balances, freight, and duty due week by week, with a payment plan for each order.",
+    "Quality checks, receiving counts, and bills we read for you, so landed cost ends up exact.",
+    "Smarter reorders with MOQs, case packs, seasons, and launch mode, plus a Wholesale tab for your shops.",
+  ] },
 ];
 function whatsNew(force) {
   const seen = localStorage.getItem("st.wn");
@@ -576,6 +591,7 @@ function startDemo() {
   S.sales = [];
   const pace = { d1: [1.3, "Online store"], d2: [3.2, "Faire"], d3: [4, "Amazon"] };
   for (let d = 1; d <= 60; d++) for (const [v, [q, ch]] of Object.entries(pace)) S.sales.push({ day: addDays(t, -d), kind: "sale", variant_id: v, channel: d % 3 ? "Online store" : ch, qty: Math.round(q * (0.6 + ((d * 7) % 9) / 10)) });
+  X.demo();
   S.loaded = true; show("app"); drawShell(); draw();
 }
 
