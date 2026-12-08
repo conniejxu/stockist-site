@@ -200,15 +200,15 @@ function vOrders() {
   const value = onWay.reduce((a, b) => a + landedFor(b.id).reduce((x, y) => x + y.total, 0), 0);
   const nextDue = onWay.map((b) => jOf(b.id).eta).filter(Boolean).sort()[0];
   const head = `<h2 class="sec">Your <i>orders</i></h2><p class="sub">Every supplier order, from the factory to your shelf. Tap one to update where it is, its sizes, and its tracking.</p>
-  <div class="kpis"><div class="kpi"><b>${int(onWay.length)}</b><span>On the way${tip("open")}</span></div><div class="kpi"><b>${int(units)}</b><span>Units on the way</span></div><div class="kpi"><b>${usd(value)}</b><span>Landed value${tip("landed")}</span></div><div class="kpi"><b>${nextDue ? fmtDay(nextDue) : "None"}</b><span>Next arrival</span></div></div>
+  <div class="kpis"><div class="kpi"><b>${int(onWay.length)}</b><span>On the way${tip("open")}</span></div><div class="kpi"><b>${int(units)}</b><span>Units on the way</span></div>${canEdit() ? `<div class="kpi"><b>${usd(value)}</b><span>Landed value${tip("landed")}</span></div>` : ""}<div class="kpi"><b>${nextDue ? fmtDay(nextDue) : "None"}</b><span>Next arrival</span></div></div>
   ${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addOrder">Add a supplier order</button></div>` : ""}`;
   if (!L.length) return head + `<div class="card empty"><h3>No orders <i>yet</i></h3>Add your first supplier order with what you bought and what you paid. Freight and duties can come later.</div>`;
   const order = ["at_port", "in_transit", "ready", "production", "at_warehouse", "selling", "sold_out"];
   const rows = [...L].sort((a, b) => order.indexOf(jOf(a.id).stage) - order.indexOf(jOf(b.id).stage) || String(b.ordered_on).localeCompare(String(a.ordered_on)));
-  return head + `<div class="card tw"><table class="rt"><tr><th>Order</th><th>Where</th><th class="num">Units</th><th class="num">Landed per unit${tip("landed")}</th><th>Next</th></tr>${rows.slice(0, 200).map((b) => {
+  return head + `<div class="card tw"><table class="rt"><tr><th>Order</th><th>Where</th><th class="num">Units</th>${canEdit() ? `<th class="num">Landed per unit${tip("landed")}</th>` : ""}<th>Next</th></tr>${rows.slice(0, 200).map((b) => {
     const j = jOf(b.id), Lc = landedFor(b.id), u = Lc.reduce((a, x) => a + x.qty, 0), tot = Lc.reduce((a, x) => a + x.total, 0);
     const next = j.stage === "at_port" && j.last_free_day ? `Pick up by ${fmtDay(j.last_free_day)}` : j.eta && ["ready", "in_transit"].includes(j.stage) ? `Due ${fmtDay(j.eta)}` : j.ready_on && j.stage === "production" ? `Ready ${fmtDay(j.ready_on)}` : j.last_event || "";
-    return `<tr data-open="order:${esc(b.id)}"><td>${esc(b.supplier || "Supplier")}<small>${fmtDay(b.ordered_on)}${b.order_ref ? " · " + esc(b.order_ref) : ""}</small></td><td>${stagePill(j.stage)}</td><td class="num" data-l="Units">${int(u)}</td><td class="num" data-l="Per unit">${u ? usd(tot / u, 2) : "–"}${j.landed_final ? "" : `<small>Estimate</small>`}</td><td><small style="color:var(--ink)">${esc(next)}</small></td></tr>`;
+    return `<tr data-open="order:${esc(b.id)}"><td>${esc(b.supplier || "Supplier")}<small>${fmtDay(b.ordered_on)}${b.order_ref ? " · " + esc(b.order_ref) : ""}</small></td><td>${stagePill(j.stage)}</td><td class="num" data-l="Units">${int(u)}</td>${canEdit() ? `<td class="num" data-l="Per unit">${u ? usd(tot / u, 2) : "–"}${j.landed_final ? "" : `<small>Estimate</small>`}</td>` : ""}<td><small style="color:var(--ink)">${esc(next)}</small></td></tr>`;
   }).join("")}</table></div>`;
 }
 function wireOrders() { if ($("addOrder")) $("addOrder").onclick = () => openNewOrder(); }
