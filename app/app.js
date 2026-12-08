@@ -1,4 +1,4 @@
-// The Stockist web app (stockist.app/app/). Same tables as the Stock journey in The Profitist, scoped by brand workspace.
+// The Stockist web app (thestockist.app/app/). Same tables as the Stock journey in The Profitist, scoped by brand workspace.
 // Reads with the signed-in user's session (RLS does the scoping); a few writes go through the `stockist` function.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { STAGES, MODES, spreadLanded, dutyEstimate, compareShippers, reorder, leadTime, threePL } from "./journey-lib.js";
@@ -88,7 +88,7 @@ $("demoExit").onclick = () => { S.demo = false; history.replaceState(null, "", l
 $("sendCode").onclick = async () => {
   const em = $("em").value.trim(); if (!em) return;
   $("sendCode").disabled = true; $("siMsg").textContent = "Sending…";
-  const { error } = await sb.auth.signInWithOtp({ email: em, options: { shouldCreateUser: true, emailRedirectTo: "https://stockist.app/app/" } });
+  const { error } = await sb.auth.signInWithOtp({ email: em, options: { shouldCreateUser: true, emailRedirectTo: "https://thestockist.app/app/" } });
   $("sendCode").disabled = false;
   if (error) return $("siMsg").textContent = error.message;
   $("siEmail").classList.add("hide"); $("siCode").classList.remove("hide"); $("siMsg").textContent = `Check ${em} for a 6-digit code.`; $("code").focus();
@@ -514,13 +514,13 @@ function vSettings() {
   const myRole = { owner: "Owner", admin: "Admin", team: "Team" };
   return `<h2 class="sec">Plan and <i>settings</i></h2><p class="sub">${esc(w.name)} is on the ${PLAN_NAME[w.plan] ?? "Free"} plan${w.is_home ? `, included with The Profitist${tip("profitist")}` : ""}. You're ${w.role === "admin" ? "an" : "the"} ${myRole[w.role]?.toLowerCase() ?? "owner"}.</p>
   <div class="card tw"><table class="plans"><tr><th></th>${cols.map((c, i) => `<th class="${i === 3 ? "top-plan" : ""}">${PLAN_NAME[c]}${w.plan === c ? `<br><span class="pill kraft">Yours</span>` : ""}</th>`).join("")}</tr>${PLANS.map((r) => `<tr><td>${esc(r[0])}${r[0] === "Open orders" ? tip("open") : r[0].startsWith("Several") ? tip("team") : ""}</td>${r.slice(1).map((v) => `<td>${cell(v)}</td>`).join("")}</tr>`).join("")}</table>
-  <p class="note">The Free plan stays free. Paid plans open soon. To move up early, write to <a href="mailto:hello@stockist.app">hello@stockist.app</a>. Profitist subscribers get Starter included.</p></div>
+  <p class="note">The Free plan stays free. Paid plans open soon. To move up early, write to <a href="mailto:hello@thestockist.app">hello@thestockist.app</a>. Profitist subscribers get Starter included.</p></div>
   ${w.plan === "pro" && canEdit() && !S.demo ? `<div class="card"><b>Team${tip("team")}</b>
     ${S.members.map((m) => `<div class="item">${m.user_id === S.user?.id ? "You" : "Teammate"} · ${myRole[m.role]}${w.role === "owner" && m.user_id !== S.user?.id ? ` <button class="link" data-rm="${esc(m.user_id)}">Remove</button>` : ""}</div>`).join("")}
     ${S.invites.map((i) => `<div class="item">${esc(i.email)} · ${myRole[i.role]}<small>Invited, joins at first sign-in</small></div>`).join("")}
     <div class="row2"><input id="invEm" type="email" placeholder="Their email"><select id="invRole"><option value="team">Team: follows orders, adds updates</option><option value="admin">Admin: also sees and edits costs</option></select></div><div class="btns"><button class="btn ghost" id="invGo">Invite</button></div><div class="msg" id="invMsg"></div></div>` : ""}
   <div class="card"><b>More from us</b><div class="suite" style="margin-top:10px">${SUITE.map(([n, l, u, t]) => `<a href="${u}" target="_blank" rel="noopener"><b>${esc(n)}${t ? tip(t) : ""}</b><span>${esc(l)}</span></a>`).join("")}</div></div>
-  <div class="card"><div class="btns" style="margin:0"><button class="btn ghost" id="wnOpen">What's new</button><a class="btn ghost" href="mailto:hello@stockist.app" style="text-decoration:none">Write to us</a>${S.demo ? "" : `<button class="btn ghost" id="signOut">Sign out</button>`}</div></div>`;
+  <div class="card"><div class="btns" style="margin:0"><button class="btn ghost" id="wnOpen">What's new</button><a class="btn ghost" href="mailto:hello@thestockist.app" style="text-decoration:none">Write to us</a>${S.demo ? "" : `<button class="btn ghost" id="signOut">Sign out</button>`}</div></div>`;
 }
 function wireSettings() {
   $("wnOpen").onclick = () => whatsNew(true);
