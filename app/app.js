@@ -1,6 +1,6 @@
 // The Stockist web app (thestockist.app/app/). Same tables as the Stock journey in The Profitist, scoped by brand workspace.
 // Reads with the signed-in user's session (RLS does the scoping); a few writes go through the `stockist` function.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+const { createClient } = window.supabase; // local copy, vendor/supabase-2.45.4.js
 import { STAGES, MODES, spreadLanded, dutyEstimate, compareShippers, reorder, leadTime, threePL } from "./journey-lib.js";
 import { install } from "./scope-web.js";
 
