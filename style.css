@@ -1,4 +1,4 @@
-:root{--bg:#F5F1EA;--card:#FFFDF9;--ink:#1B2238;--mute:#6B6875;--line:#E5DED2;--kraft:#B97A3E;--kraftSoft:#F4E6D4}
+:root{--bg:#F5F1EA;--card:#FFFDF9;--ink:#2E3236;--mute:#6B6875;--line:#E5DED2;--kraft:#B97A3E;--kraftSoft:#F4E6D4}
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--bg);color:var(--ink);font:400 16px/1.6 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 h1,h2,h3{font-family:"Instrument Serif",Georgia,serif;font-weight:400;letter-spacing:-.01em;text-wrap:balance}
