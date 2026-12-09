@@ -59,7 +59,10 @@ const S = { demo: false, user: null, wss: [], ws: null, view: localStorage.getIt
   prods: [], purch: [], plines: [], j: [], ev: [], links: [], partners: [], quotes: [], hts: [], layers: [], sales: [], members: [], invites: [] };
 const W = () => S.wss.find((w) => w.id === S.ws) ?? null;
 const canEdit = () => S.demo || ["owner", "admin"].includes(W()?.role);
-const show = (id) => { for (const x of ["welcome", "signin", "newws", "app"]) $(x).classList.toggle("hide", x !== id); };
+// Team role: follows orders and adds updates. The database hides costs, payments, bills, and quotes from them, so we don't ask.
+const isTeam = () => !S.demo && W()?.role === "team";
+const TEAM_HIDDEN = ["sourcing", "wholesale", "cash", "ship", "duties"];
+const show = (id) => { for (const x of ["welcome", "signin", "mfa", "bye", "newws", "app"]) $(x).classList.toggle("hide", x !== id); };
 
 async function call(body) {
   const { data: { session } } = await sb.auth.getSession();
@@ -75,7 +78,21 @@ async function boot() {
   S.user = session.user;
   await afterSignIn();
 }
+// Two-step sign-in: an account with a verified authenticator needs its code (aal2) before any data loads.
+async function needsMfa() {
+  const { data, error } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+  return !error && data?.nextLevel === "aal2" && data.currentLevel !== "aal2";
+}
+async function verifyTotp(code) {
+  const { data, error } = await sb.auth.mfa.listFactors();
+  if (error) return error.message;
+  const f = (data?.totp ?? []).find((x) => x.status === "verified");
+  if (!f) return "We couldn't find your authenticator. Sign in again.";
+  const r = await sb.auth.mfa.challengeAndVerify({ factorId: f.id, code: String(code).trim() });
+  return r.error ? "That code didn't work. Check your authenticator and try again." : null;
+}
 async function afterSignIn() {
+  if (await needsMfa()) { show("mfa"); $("mfaMsg").textContent = ""; $("mfaCode").value = ""; $("mfaCode").focus(); return; }
   const r = await call({ action: "me" });
   if (r.error) { show("signin"); $("siMsg").textContent = r.error; return; }
   S.wss = r.workspaces ?? [];
@@ -102,6 +119,16 @@ $("verify").onclick = async () => {
   if (error) return $("siMsg").textContent = "That code didn't work. Check it, or send a new one.";
   S.user = data.user; await afterSignIn();
 };
+$("mfaGo").onclick = async () => {
+  const code = $("mfaCode").value.trim(); if (!/^\d{6}$/.test(code)) return $("mfaMsg").textContent = "Enter the 6 digits from your authenticator.";
+  $("mfaGo").disabled = true; $("mfaMsg").textContent = "Checking…";
+  const err = await verifyTotp(code);
+  $("mfaGo").disabled = false;
+  if (err) return $("mfaMsg").textContent = err;
+  $("mfaMsg").textContent = ""; await afterSignIn();
+};
+$("mfaCode").onkeydown = (e) => { if (e.key === "Enter") $("mfaGo").click(); };
+$("mfaOut").onclick = async () => { await sb.auth.signOut(); location.reload(); };
 $("back").onclick = () => { $("siCode").classList.add("hide"); $("siEmail").classList.remove("hide"); $("siMsg").textContent = ""; };
 $("wsMake").onclick = async () => {
   $("wsMake").disabled = true; $("wsMsg").textContent = "";
@@ -123,7 +150,8 @@ function drawShell() {
   const w = W();
   $("planPill").className = "pill " + (w?.plan === "free" ? "" : "kraft");
   $("planPill").textContent = PLAN_NAME[w?.plan] ?? "Free";
-  $("tabs").innerHTML = TABS.map(([k, v]) => `<button data-v="${k}" class="${S.view === k ? "on" : ""}">${v}</button>`).join("");
+  if (isTeam() && TEAM_HIDDEN.includes(S.view)) S.view = "orders";
+  $("tabs").innerHTML = TABS.filter(([k]) => !(isTeam() && TEAM_HIDDEN.includes(k))).map(([k, v]) => `<button data-v="${k}" class="${S.view === k ? "on" : ""}">${v}</button>`).join("");
   $("tabs").onclick = (e) => { const b = e.target.closest("[data-v]"); if (!b) return; S.view = b.dataset.v; localStorage.setItem("st.view", S.view); drawShell(); draw(); };
 }
 
@@ -131,15 +159,16 @@ function drawShell() {
 const pageAll = async (mk) => { const out = []; for (let from = 0; ; from += 1000) { const { data, error } = await mk().range(from, from + 999); if (error) throw error; out.push(...(data ?? [])); if (!data || data.length < 1000) return out; } };
 async function load() {
   if (S.demo) return;
-  const ws = S.ws, viaP = (t, cols = "*") => pageAll(() => sb.from(t).select(cols + ", profitist_purchases!inner(workspace_id)").eq("profitist_purchases.workspace_id", ws));
+  const ws = S.ws, team = isTeam(), viaP = (t, cols = "*") => pageAll(() => sb.from(t).select(cols + ", profitist_purchases!inner(workspace_id)").eq("profitist_purchases.workspace_id", ws));
+  const purchP = pageAll(() => sb.from("profitist_purchases").select("*").eq("workspace_id", ws).order("ordered_on", { ascending: false }));
   const [prods, purch, plines, j, ev, links, partners, quotes, hts, layers, members, invites] = await Promise.all([
-    pageAll(() => sb.from("profitist_products").select("*").eq("workspace_id", ws).order("product_title")),
-    pageAll(() => sb.from("profitist_purchases").select("*").eq("workspace_id", ws).order("ordered_on", { ascending: false })),
-    viaP("profitist_purchase_lines"), viaP("profitist_journey"), viaP("profitist_journey_events"),
+    team ? teamItems(ws) : pageAll(() => sb.from("profitist_products").select("*").eq("workspace_id", ws).order("product_title")),
+    purchP,
+    team ? purchP.then(teamOrderItems) : viaP("profitist_purchase_lines"), viaP("profitist_journey"), viaP("profitist_journey_events"),
     viaP("profitist_supplier_links", "purchase_id,expires_at,revoked,last_used_at,created_at"),
     pageAll(() => sb.from("profitist_partners").select("*").eq("workspace_id", ws).order("name")),
-    pageAll(() => sb.from("profitist_freight_quotes").select("*").eq("workspace_id", ws).order("quoted_on", { ascending: false })),
-    pageAll(() => sb.from("profitist_hts").select("*, profitist_products!inner(workspace_id)").eq("profitist_products.workspace_id", ws)),
+    team ? [] : pageAll(() => sb.from("profitist_freight_quotes").select("*").eq("workspace_id", ws).order("quoted_on", { ascending: false })),
+    team ? [] : pageAll(() => sb.from("profitist_hts").select("*, profitist_products!inner(workspace_id)").eq("profitist_products.workspace_id", ws)),
     sb.from("profitist_duty_layers").select("*").or(`workspace_id.is.null,workspace_id.eq.${ws}`).then((r) => r.data ?? []),
     sb.from("stockist_members").select("user_id,role,added_at").eq("workspace_id", ws).then((r) => r.data ?? []),
     sb.from("stockist_invites").select("id,email,role,created_at").eq("workspace_id", ws).then((r) => r.data ?? []),
@@ -153,6 +182,25 @@ async function load() {
   }
   await X.load();
   S.loaded = true;
+}
+
+// Team role: item names and counts come from two functions that leave out every cost.
+async function teamItems(ws) {
+  const { data, error } = await sb.rpc("stockist_team_items", { p_ws: ws });
+  if (error) throw error;
+  return (data ?? []).map((p) => ({ ...p, workspace_id: ws })).sort((a, b) => String(a.product_title).localeCompare(String(b.product_title)));
+}
+async function teamOrderItems(purch) {
+  const out = [];
+  for (let i = 0; i < purch.length; i += 8) {
+    const part = await Promise.all(purch.slice(i, i + 8).map(async (b) => {
+      const { data, error } = await sb.rpc("stockist_team_order_items", { p_purchase: b.id });
+      if (error) throw error;
+      return (data ?? []).map((l) => ({ ...l, purchase_id: b.id, kind: "product", amount: 0 }));
+    }));
+    out.push(...part.flat());
+  }
+  return out;
 }
 
 // ---------- derived ----------
@@ -181,7 +229,7 @@ const xBtn = `<button class="x" id="evX" aria-label="Close">×</button>`;
 function openDrawer(html) { $("ev").innerHTML = html; $("evBg").classList.remove("hide"); document.body.style.overflow = "hidden"; $("ev").scrollTop = 0; $("evX").onclick = closeDrawer; }
 function closeDrawer() { $("evBg").classList.add("hide"); document.body.style.overflow = ""; }
 // Sourcing, payments and cash, QC, receiving, bills, wholesale, and smarter reorders (scope-web.js)
-const X = install({ S, $, esc, usd, int, today, addDays, fmtDay, tip, openDrawer, closeDrawer, xBtn, canEdit, W, sb, call, TIPS,
+const X = install({ S, $, esc, usd, int, today, addDays, fmtDay, tip, openDrawer, closeDrawer, xBtn, canEdit, isTeam, W, sb, call, TIPS,
   live, jOf, linesOf, unitsOf, prodName, partner, salesPace, leadTime, load, draw, drawShell, openPartner });
 $("evBg").onclick = (e) => { if (e.target === $("evBg")) closeDrawer(); };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
@@ -266,7 +314,7 @@ function openOrder(bid) {
   const items = pl.filter((l) => l.kind === "product" && l.product_id).map((l) => { const h = htsOf(l.product_id); return h ? { value: Number(l.amount) * fx, base_rate: Number(h.base_rate), s301_list: h.s301_list, hts: h.hts_code, origin: h.origin } : null; });
   const dEst = items.length && items.every(Boolean) ? dutyEstimate(items, { mode: j.ship_mode || "sea_lcl", day: j.shipped_on || today(), layers: S.layers }) : null;
   const opt = (kinds, sel) => `<option value="">Not set</option>` + S.partners.filter((p) => kinds.includes(p.kind)).map((p) => `<option value="${esc(p.id)}" ${p.id === sel ? "selected" : ""}>${esc(p.name)}</option>`).join("");
-  const ed = canEdit();
+  const ed = canEdit(), team = isTeam();
   openDrawer(`<div class="evtop"><div><h3>${esc(b.supplier || "Supplier order")}</h3><div class="evsum">${b.ordered_on ? "Ordered " + fmtDay(b.ordered_on) : ""}${b.order_ref ? " · " + esc(b.order_ref) : ""} · ${int(unitsOf(bid))} units</div></div>${xBtn}</div>
   <h4>Where it is</h4><div class="seg" id="jSt">${STAGES.map(([k, v]) => `<button data-s="${k}" class="${j.stage === k ? "on" : ""}">${v}</button>`).join("")}</div>
   ${j.last_event ? `<div class="item">${esc(j.last_event)}${j.last_free_day ? ` · last free day ${fmtDay(j.last_free_day)}${tip("lfd")}` : ""}</div>` : ""}
@@ -277,16 +325,29 @@ function openOrder(bid) {
   <div class="row2"><label class="f">Cartons<input id="jCt" type="number" min="0" value="${j.cartons ?? ""}"></label><label class="f">Volume (m³) and weight (kg)<span style="display:flex;gap:6px"><input id="jCbm" type="number" min="0" step="0.01" value="${j.cbm ?? ""}" placeholder="m³"><input id="jKg" type="number" min="0" step="0.1" value="${j.weight_kg ?? ""}" placeholder="kg"></span></label></div>
   <div class="row2"><label class="f">Bill of lading${tip("bol")} or container<span style="display:flex;gap:6px"><input id="jBl" value="${esc(j.bill_of_lading ?? "")}" placeholder="Bill of lading"><input id="jCn" value="${esc(j.container_no ?? "")}" placeholder="Container"></span></label><label class="f">Line code${tip("scac")} and courier tracking<span style="display:flex;gap:6px"><input id="jScac" value="${esc(j.carrier_scac ?? "")}" placeholder="SCAC" maxlength="4" style="max-width:84px"><input id="jTrk" value="${esc(j.tracking_no ?? "")}" placeholder="Tracking number"></span></label></div>
   <label class="f">Notes<input id="jNotes" value="${esc(j.notes ?? "")}"></label>
+  ${team ? `<label class="f">Add an update<input id="jUpd" maxlength="300" placeholder="For example: cartons packed, or booked on a ship"></label>` : ""}
   ${ed ? `<label class="f" style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="jFinal" ${j.landed_final ? "checked" : ""} style="width:auto">All freight, duty, and fee bills are in, so landed cost is final</label>` : ""}
-  <div class="btns"><button class="btn" id="jSave">Save</button>${ed ? `<button class="btn ghost" id="jLink">Copy supplier link</button>` : ""}<button class="btn ghost" id="jTrack">Track container</button>${ed ? `<button class="btn ghost" id="jCosts">Edit costs</button>` : ""}</div><div class="msg" id="jMsg"></div>
+  <div class="btns"><button class="btn" id="jSave">${team ? "Add update" : "Save"}</button>${ed ? `<button class="btn ghost" id="jLink">Copy supplier link</button>` : ""}<button class="btn ghost" id="jTrack">Track container</button>${ed ? `<button class="btn ghost" id="jCosts">Edit costs</button>` : ""}</div><div class="msg" id="jMsg"></div>
   ${X.orderSummary(bid)}${X.orderBtns(bid)}
   ${ed ? `<h4>Landed cost per unit${tip("landed")}</h4>${Lc.length ? `<div class="tw"><table><tr><th>Product</th><th class="num">Units</th><th class="num">Per unit</th><th class="num">Total</th></tr>${Lc.map((x) => `<tr><td>${esc(prodName(x.product_id) || x.description || "Product")}</td><td class="num">${int(x.qty)}</td><td class="num">${usd(x.unit_cost, 2)}</td><td class="num">${usd(x.total, 2)}</td></tr>`).join("")}</table></div>` : `<div class="item">Add product lines with Edit costs to see landed cost.</div>`}
   <div class="item">Freight ${usd(extra("freight"), 2)} · Duties ${usd(extra("duty"), 2)} · Fees ${usd(extra("fees"), 2)}<small>${dEst ? `Duty estimate from your HTS codes${tip("hts")}: ${usd(dEst.total, 2)} (duty ${usd(dEst.duty, 2)}, processing fee ${usd(dEst.mpf, 2)}${dEst.hmf ? `, harbor fee ${usd(dEst.hmf, 2)}` : ""}). It's an estimate, so confirm with your broker.` : "Set HTS codes under Duties to see a duty estimate."}</small></div>` : ""}
   ${ev.length ? `<h4>History</h4>${ev.map((e) => `<div class="item">${esc(e.note || STAGE[e.stage] || "")}<small>${fmtDay(String(e.at).slice(0, 10))} · ${e.source === "supplier" ? "From the supplier" : e.source === "tracking" ? "From tracking" : "Your team"}</small></div>`).join("")}` : ""}`);
   X.wireOrderExtras();
+  // Team members add updates to the history. Only owners and admins change the order's details.
+  if (team) for (const id of ["jMode", "jSpread", "jFac", "jFwd", "jReady", "jShip", "jEta", "jArr", "jCt", "jCbm", "jKg", "jBl", "jCn", "jScac", "jTrk", "jNotes"]) $(id).disabled = true;
   $("jSt").onclick = (e) => { const x = e.target.closest("[data-s]"); if (!x) return; j.stage = x.dataset.s; $("jSt").querySelectorAll("[data-s]").forEach((y) => y.classList.toggle("on", y === x)); };
   if ($("jCosts")) $("jCosts").onclick = () => openNewOrder(bid);
   $("jSave").onclick = async () => {
+    if (team) {
+      const note = $("jUpd").value.trim(), moved = j.stage !== jOf(bid).stage;
+      if (!note && !moved) return $("jMsg").textContent = "Pick where it is now, or write an update.";
+      const e = { purchase_id: bid, stage: j.stage, source: "owner", note: note || STAGE[j.stage] };
+      const r = await sb.from("profitist_journey_events").insert(e);
+      if (r.error) return $("jMsg").textContent = r.error.message;
+      S.ev.unshift({ ...e, at: new Date().toISOString() });
+      openOrder(bid); $("jMsg").textContent = "Update added.";
+      return;
+    }
     const v = (id) => $(id).value.trim(), n = (id) => v(id) === "" ? null : Number(v(id));
     const row = { purchase_id: bid, stage: j.stage, ship_mode: v("jMode") || null, spread: v("jSpread"), factory_id: v("jFac") || null, forwarder_id: v("jFwd") || null, ready_on: v("jReady") || null, shipped_on: v("jShip") || null, eta: v("jEta") || null, arrived_on: v("jArr") || null, cartons: n("jCt"), cbm: n("jCbm"), weight_kg: n("jKg"), bill_of_lading: v("jBl").toUpperCase(), container_no: v("jCn").toUpperCase(), carrier_scac: v("jScac").toUpperCase(), tracking_no: v("jTrk"), notes: v("jNotes"), updated_at: new Date().toISOString() };
     if ($("jFinal")) row.landed_final = $("jFinal").checked;
@@ -342,7 +403,7 @@ function vStock() {
 function vProducts() {
   const head = `<h2 class="sec">Your <i>products</i></h2><p class="sub">${W()?.is_home ? `These come from your stores through The Profitist${tip("profitist")}.` : "Add the products you order from suppliers. Store connections come next."}</p>${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addProd">Add a product</button></div>` : ""}`;
   if (!S.prods.length) return head + `<div class="card empty"><h3>No products <i>yet</i></h3>Add one, then use it on a supplier order.</div>`;
-  return head + `<div class="card tw"><table><tr><th>Product</th><th>SKU</th><th class="num">Price</th><th class="num">In stock</th><th>HTS code${tip("hts")}</th></tr>${S.prods.slice(0, 400).map((p) => `<tr data-open="product:${esc(p.id)}"><td>${esc(p.product_title)}<small>${esc(p.variant_title || "")}</small></td><td>${esc(p.sku || "")}</td><td class="num">${p.price != null ? usd(p.price, 2) : ""}</td><td class="num">${p.on_hand != null ? int(p.on_hand) : ""}</td><td>${esc(htsOf(p.id)?.hts_code ?? "")}</td></tr>`).join("")}</table></div>`;
+  return head + `<div class="card tw"><table><tr><th>Product</th><th>SKU</th>${isTeam() ? "" : `<th class="num">Price</th>`}<th class="num">In stock</th>${isTeam() ? "" : `<th>HTS code${tip("hts")}</th>`}</tr>${S.prods.slice(0, 400).map((p) => `<tr data-open="product:${esc(p.id)}"><td>${esc(p.product_title)}<small>${esc(p.variant_title || "")}</small></td><td>${esc(p.sku || "")}</td>${isTeam() ? "" : `<td class="num">${p.price != null ? usd(p.price, 2) : ""}</td>`}<td class="num">${p.on_hand != null ? int(p.on_hand) : ""}</td>${isTeam() ? "" : `<td>${esc(htsOf(p.id)?.hts_code ?? "")}</td>`}</tr>`).join("")}</table></div>`;
 }
 function wireProducts() { if ($("addProd")) $("addProd").onclick = () => openProduct(); }
 function openProduct(id) {
@@ -351,8 +412,8 @@ function openProduct(id) {
   openDrawer(`<div class="evtop"><div><h3>${id ? esc(p.product_title) : "Add a <i>product</i>"}</h3><div class="evsum">${manual ? "Name it the way you'd find it on an order." : "This one comes from your store, so its name and price change there."}</div></div>${xBtn}</div>
   <label class="f">Name<input id="pT" value="${esc(p.product_title)}" ${manual ? "" : "disabled"}></label>
   <div class="row2"><label class="f">Variant<input id="pV" value="${esc(p.variant_title ?? "")}" ${manual ? "" : "disabled"}></label><label class="f">SKU<input id="pS" value="${esc(p.sku ?? "")}" ${manual ? "" : "disabled"}></label></div>
-  <label class="f">Selling price ($)<input id="pP" type="number" step="0.01" min="0" value="${p.price ?? ""}" ${manual ? "" : "disabled"}></label>
-  <div class="btns">${manual && canEdit() ? `<button class="btn" id="pSave">Save</button>` : ""}${id ? `<button class="btn ghost" id="pHts">Set duty code</button>` : ""}</div><div class="msg" id="pMsg"></div>`);
+  ${isTeam() ? "" : `<label class="f">Selling price ($)<input id="pP" type="number" step="0.01" min="0" value="${p.price ?? ""}" ${manual ? "" : "disabled"}></label>`}
+  <div class="btns">${manual && canEdit() ? `<button class="btn" id="pSave">Save</button>` : ""}${id && !isTeam() ? `<button class="btn ghost" id="pHts">Set duty code</button>` : ""}</div><div class="msg" id="pMsg"></div>`);
   if ($("pHts")) $("pHts").onclick = () => openHts(id);
   if ($("pSave")) $("pSave").onclick = async () => {
     if (S.demo) return $("pMsg").textContent = "In sample mode nothing is saved.";
@@ -529,13 +590,90 @@ function vSettings() {
     ${S.invites.map((i) => `<div class="item">${esc(i.email)} · ${myRole[i.role]}<small>Invited, joins at first sign-in</small></div>`).join("")}
     <div class="row2"><input id="invEm" type="email" placeholder="Their email"><select id="invRole"><option value="team">Team: follows orders, adds updates</option><option value="admin">Admin: also sees and edits costs</option></select></div><div class="btns"><button class="btn ghost" id="invGo">Invite</button></div><div class="msg" id="invMsg"></div></div>` : ""}
   <div class="card"><b>More from us</b><div class="suite" style="margin-top:10px">${SUITE.map(([n, l, u, t]) => `<a href="${u}" target="_blank" rel="noopener"><b>${esc(n)}${t ? tip(t) : ""}</b><span>${esc(l)}</span></a>`).join("")}</div></div>
+  ${S.demo ? "" : `<div class="card"><b>Your account</b>
+    <div class="item">Two-step sign-in<small id="mfaState">Checking…</small></div>
+    <div class="btns"><button class="btn ghost hide" id="mfaAdd">Add an authenticator</button><button class="btn ghost hide" id="mfaDel">Remove the authenticator</button><button class="btn ghost danger" id="delAcct">Delete account</button></div><div class="msg" id="acctMsg"></div></div>`}
   <div class="card"><div class="btns" style="margin:0"><button class="btn ghost" id="wnOpen">What's new</button><a class="btn ghost" href="mailto:hello@thestockist.app" style="text-decoration:none">Write to us</a>${S.demo ? "" : `<button class="btn ghost" id="signOut">Sign out</button>`}</div></div>`;
 }
 function wireSettings() {
   $("wnOpen").onclick = () => whatsNew(true);
+  if ($("delAcct")) { $("delAcct").onclick = openDeleteAccount; $("mfaAdd").onclick = openMfaEnroll; $("mfaDel").onclick = openMfaRemove; drawMfaState(); }
   if ($("signOut")) $("signOut").onclick = async () => { await sb.auth.signOut(); localStorage.removeItem("st.ws"); location.reload(); };
   if ($("invGo")) $("invGo").onclick = async () => { const r = await call({ action: "invite", workspace_id: S.ws, email: $("invEm").value, role: $("invRole").value }); $("invMsg").textContent = r.error ?? r.note; if (!r.error) { await load(); draw(); } };
   $("view").querySelectorAll("[data-rm]").forEach((el) => el.onclick = async () => { if (!confirm("Remove this person from the brand?")) return; const r = await call({ action: "member_remove", workspace_id: S.ws, user_id: el.dataset.rm }); if (r.error) return alert(r.error); await load(); draw(); });
+}
+
+// ---------- your account: two-step sign-in and deleting the account ----------
+async function verifiedTotp() { const { data } = await sb.auth.mfa.listFactors(); return (data?.totp ?? []).find((f) => f.status === "verified") ?? null; }
+async function drawMfaState() {
+  const f = await verifiedTotp();
+  if (!$("mfaState")) return;
+  $("mfaState").textContent = f ? "On. We ask for a code from your authenticator app when you sign in." : "Off. Add an authenticator app for a code at each sign-in.";
+  $("mfaAdd").classList.toggle("hide", !!f); $("mfaDel").classList.toggle("hide", !f);
+}
+// A code step inside the drawer, for actions that need a fresh two-step check (aal2).
+const codeStep = (id) => `<label class="f">Code from your authenticator<input id="${id}" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code"></label>`;
+async function openMfaEnroll() {
+  $("acctMsg").textContent = "";
+  // Clear any half-finished setup first, so a new one can start.
+  const { data: list } = await sb.auth.mfa.listFactors();
+  for (const f of (list?.all ?? []).filter((x) => x.factor_type === "totp" && x.status !== "verified")) await sb.auth.mfa.unenroll({ factorId: f.id });
+  const { data, error } = await sb.auth.mfa.enroll({ factorType: "totp", friendlyName: "Authenticator " + Date.now() });
+  if (error) return $("acctMsg").textContent = error.message;
+  openDrawer(`<div class="evtop"><div><h3>Two-step <i>sign-in</i></h3><div class="evsum">Scan this with an authenticator app, like Google Authenticator or 1Password. Then enter the code it shows.</div></div>${xBtn}</div>
+  <div style="text-align:center;margin:12px 0"><img id="mfaQr" alt="QR code for your authenticator app" width="180" height="180" style="background:#fff;padding:8px;border-radius:12px"></div>
+  <div class="item">Can't scan it? Enter this key instead<small style="word-break:break-all;user-select:all">${esc(data.totp.secret)}</small></div>
+  ${codeStep("enCode")}<div class="btns"><button class="btn" id="enGo">Turn it on</button></div><div class="msg" id="enMsg"></div>`);
+  $("mfaQr").src = data.totp.qr_code;
+  $("enGo").onclick = async () => {
+    $("enGo").disabled = true;
+    const r = await sb.auth.mfa.challengeAndVerify({ factorId: data.id, code: $("enCode").value.trim() });
+    $("enGo").disabled = false;
+    if (r.error) return $("enMsg").textContent = "That code didn't work. Check your authenticator and try again.";
+    closeDrawer(); drawMfaState(); $("acctMsg").textContent = "Two-step sign-in is on.";
+  };
+}
+async function openMfaRemove() {
+  const f = await verifiedTotp(); if (!f) return drawMfaState();
+  const { data: aal } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+  const ask = aal?.currentLevel !== "aal2";
+  openDrawer(`<div class="evtop"><div><h3>Remove the <i>authenticator</i></h3><div class="evsum">You'll sign in with just the emailed code again.</div></div>${xBtn}</div>
+  ${ask ? codeStep("rmCode") : ""}<div class="btns"><button class="btn" id="rmGo">Remove it</button></div><div class="msg" id="rmMsg"></div>`);
+  $("rmGo").onclick = async () => {
+    $("rmGo").disabled = true;
+    if (ask) { const err = await verifyTotp($("rmCode").value); if (err) { $("rmGo").disabled = false; return $("rmMsg").textContent = err; } }
+    const r = await sb.auth.mfa.unenroll({ factorId: f.id });
+    $("rmGo").disabled = false;
+    if (r.error) return $("rmMsg").textContent = r.error.message;
+    closeDrawer(); drawMfaState(); $("acctMsg").textContent = "Two-step sign-in is off.";
+  };
+}
+async function openDeleteAccount() {
+  const ask = await needsMfa();
+  openDrawer(`<div class="evtop"><div><h3>Delete your <i>account</i></h3><div class="evsum">This can't be undone.</div></div>${xBtn}</div>
+  <div class="item">We'll delete the brands you own and everything in them: orders, products, costs, partners, bills, and history. Teammates lose access to those brands too.</div>
+  <div class="item">You'll also be taken out of any teams you joined. Those brands stay with their owners.</div>
+  ${ask ? codeStep("daCode") : ""}
+  <label class="f">Type DELETE to confirm<input id="daType" autocomplete="off"></label>
+  <div class="btns"><button class="btn danger" id="daGo">Delete my account</button><button class="btn ghost" id="daNo">Keep my account</button></div><div class="msg" id="daMsg"></div>`);
+  $("daNo").onclick = closeDrawer;
+  $("daGo").onclick = async () => {
+    if ($("daType").value.trim().toUpperCase() !== "DELETE") return $("daMsg").textContent = "Type DELETE to confirm.";
+    $("daGo").disabled = true; $("daMsg").textContent = "Deleting…";
+    const fail = (t) => { $("daGo").disabled = false; $("daMsg").textContent = t; };
+    if (ask) { const err = await verifyTotp($("daCode").value); if (err) return fail(err); }
+    const { data: { session } } = await sb.auth.getSession();
+    let r;
+    try {
+      const res = await fetch(SB + "/functions/v1/account-delete", { method: "POST", headers: { authorization: "Bearer " + (session?.access_token ?? ""), apikey: KEY, "content-type": "application/json" }, body: JSON.stringify({ app: "stockist" }) });
+      r = await res.json().catch(() => ({ error: "Something went wrong. Try again, or email hello@thestockist.app." }));
+      if (!res.ok && !r.error) r.error = "Something went wrong. Try again, or email hello@thestockist.app.";
+    } catch { r = { error: "Network problem. Try again." }; }
+    if (r.error || !r.ok) return fail(r.error ?? "Something went wrong. Try again, or email hello@thestockist.app.");
+    await sb.auth.signOut({ scope: "local" }).catch(() => {});
+    for (const k of Object.keys(localStorage)) if (k.startsWith("st.") || k.startsWith("stockist.")) localStorage.removeItem(k);
+    closeDrawer(); S.user = null; S.wss = []; show("bye");
+  };
 }
 
 // ---------- what's new: once per update (fresh accounts see nothing) ----------

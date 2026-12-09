@@ -35,6 +35,22 @@
   <p class="msg" id="siMsg"></p>
 </section>
 
+<section id="mfa" class="gate hide">
+  <img src="../icon.svg" alt="" class="gicon">
+  <h1>One more <i>step</i></h1>
+  <p class="lede">Your account has two-step sign-in. Enter the 6-digit code from your authenticator app.</p>
+  <input id="mfaCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code"><button class="btn wide" id="mfaGo">Continue</button>
+  <button class="link" id="mfaOut" style="margin-top:14px">Sign out</button>
+  <p class="msg" id="mfaMsg"></p>
+</section>
+
+<section id="bye" class="gate hide">
+  <img src="../icon.svg" alt="" class="gicon">
+  <h1>Good<i>bye</i></h1>
+  <p class="lede">Your account is deleted. Thank you for using The Stockist.</p>
+  <a class="btn wide" href="../" style="text-decoration:none;display:block;text-align:center">Back to the home page</a>
+</section>
+
 <section id="newws" class="gate hide">
   <img src="../icon.svg" alt="" class="gicon">
   <h1>Your <i>brand</i></h1>
