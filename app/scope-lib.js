@@ -40,6 +40,16 @@ export function seasonalPace(base, season, day) {
   return base * f;
 }
 
+// Stock for a product you count by hand: your count, less what sells each day since, plus what arrived since.
+// arrivals: [{day, units}]. Sales can't take stock below zero before a delivery lands.
+export function typedStock({ count = 0, countedOn, arrivals = [], dailyPace = 0, today }) {
+  const days = (a, b) => Math.max(0, (Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / dayMs);
+  let stock = Math.max(0, n(count)), at = countedOn;
+  const list = arrivals.map((a) => ({ day: a.day < countedOn ? countedOn : a.day > today ? today : a.day, units: Math.max(0, n(a.units)) })).sort((a, b) => a.day.localeCompare(b.day));
+  for (const a of list) { stock = Math.max(0, stock - n(dailyPace) * days(at, a.day)) + a.units; at = a.day; }
+  return Math.round(Math.max(0, stock - n(dailyPace) * days(at, today)));
+}
+
 // Smarter reorder: lead time + safety, seasonality over the cover window, launch mode, MOQ, and case packs.
 // rule: { moq, case_pack, safety_days, season, launch_until, launch_daily }
 export function reorderPlan({ onHand = 0, inbound = 0, dailySales = 0, leadDays = 60, today, rule = {}, coverDays = 90 }) {

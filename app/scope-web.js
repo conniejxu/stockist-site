@@ -1,6 +1,6 @@
 // The Stockist, broader scope (Dec 8, 2026): sourcing, payments and cash, QC, receiving, bills, wholesale, smarter reorders.
 // Installed by app.js with a context of its helpers, so this file has no globals of its own.
-import { paymentPlan, cashWeeks, reorderPlan, wholesaleTiming, receiveSummary, qcResult, supplierScore, compareQuotes, QC_CHECKLIST, TERMS } from "./scope-lib.js";
+import { paymentPlan, cashWeeks, reorderPlan, typedStock, wholesaleTiming, receiveSummary, qcResult, supplierScore, compareQuotes, QC_CHECKLIST, TERMS } from "./scope-lib.js";
 
 export function install(C) {
   const { S, $, esc, usd, int, today, addDays, fmtDay, tip, openDrawer, closeDrawer, xBtn, canEdit, isTeam, W, sb, call } = C;
@@ -62,19 +62,53 @@ export function install(C) {
   }
 
   // ---------- smarter reorders ----------
+  // Stock and pace are typed in for products added by hand (and wherever a product has no store behind it).
+  const usesTyped = (p) => String(p.shopify_variant_id ?? "").startsWith("manual:") || (!p.shopify_variant_id && !W()?.is_home);
+  const ARRIVED = ["at_warehouse", "selling", "sold_out"];
+  const localDay = (iso) => new Intl.DateTimeFormat("en-CA").format(new Date(iso));
+  // Units that arrived after the count: receiving counts (counted less damaged), or the ordered units when an order was marked arrived without a count.
+  function arrivalsOf(pid, rule) {
+    const at = Date.parse(rule.on_hand_at ?? ""); if (!Number.isFinite(at)) return [];
+    const countDay = localDay(at), out = [];
+    for (const b of C.live()) {
+      const rcs = (S.receipts ?? []).filter((r) => r.purchase_id === b.id);
+      if (rcs.length) {
+        for (const r of rcs) if (Date.parse(r.created_at ?? "") > at) {
+          const u = (r.lines ?? []).filter((l) => l.product_id === pid).reduce((a, l) => a + Math.max(0, (Number(l.counted) || 0) - (Number(l.damaged) || 0)), 0);
+          if (u > 0) out.push({ day: r.received_on, units: u });
+        }
+        continue;
+      }
+      const j = C.jOf(b.id); if (!ARRIVED.includes(j.stage)) continue;
+      const u = C.linesOf(b.id).filter((l) => l.kind === "product" && l.product_id === pid).reduce((a, l) => a + Number(l.qty || 0), 0);
+      if (!(u > 0)) continue;
+      const moved = Date.parse((S.ev ?? []).filter((e) => e.purchase_id === b.id && ARRIVED.includes(e.stage)).at(-1)?.at ?? "");
+      const day = j.arrived_on ?? b.received_on ?? null;
+      if (day && day !== countDay) { if (day > countDay) out.push({ day, units: u }); }
+      else if (moved > at) out.push({ day: day ?? localDay(moved), units: u });
+    }
+    return out;
+  }
+  // Today's stock for a product counted by hand, once it has a count.
+  function typedOnHand(pid) {
+    const r = ruleOf(pid); if (r.on_hand_count == null || !r.on_hand_at) return null;
+    return typedStock({ count: r.on_hand_count, countedOn: localDay(r.on_hand_at), arrivals: arrivalsOf(pid, r), dailyPace: Math.max(0, Number(r.monthly_sales) || 0) / 30, today: today() });
+  }
   function stockRows() {
     const P = C.salesPace(), lead = C.leadTime(C.live()), t = today();
     const making = new Map(), way = new Map();
     for (const b of C.live()) {
       const st = C.jOf(b.id).stage; if (!["production", "ready", "in_transit", "at_port"].includes(st)) continue;
+      if ((S.receipts ?? []).some((r) => r.purchase_id === b.id)) continue; // counted in, so it has arrived even if its stage hasn't moved
       for (const l of C.linesOf(b.id)) if (l.kind === "product" && l.product_id) { const m = st === "production" || st === "ready" ? making : way; m.set(l.product_id, (m.get(l.product_id) ?? 0) + Number(l.qty || 0)); }
     }
     return S.prods.filter((p) => p.status !== "ARCHIVED").map((p) => {
-      const k = String(p.shopify_variant_id).startsWith("manual:") ? "" : p.shopify_variant_id, d = k ? P.daily(k) : 0, oh = Number(p.on_hand) || 0;
-      const rule = ruleOf(p.id), shelf = shelfUnits(p.id);
-      return { p, d, oh, shelf, make: making.get(p.id) ?? 0, way: way.get(p.id) ?? 0, ch: P.channels(k), rule, lead,
+      const typed = usesTyped(p), rule = ruleOf(p.id), shelf = shelfUnits(p.id);
+      const k = typed ? "" : p.shopify_variant_id;
+      const d = typed ? Math.max(0, Number(rule.monthly_sales) || 0) / 30 : (k ? P.daily(k) : 0), oh = typed ? (typedOnHand(p.id) ?? 0) : (Number(p.on_hand) || 0);
+      return { p, d, oh, shelf, typed, missing: typed && (rule.on_hand_count == null || rule.monthly_sales == null), make: making.get(p.id) ?? 0, way: way.get(p.id) ?? 0, ch: P.channels(k), rule, lead,
         r: reorderPlan({ onHand: oh, inbound: (making.get(p.id) ?? 0) + (way.get(p.id) ?? 0), dailySales: d, leadDays: lead, today: t, rule }) };
-    }).filter((x) => x.d > 0 || x.make || x.way || x.oh || x.rule.launch_until);
+    }).filter((x) => x.typed || x.d > 0 || x.make || x.way || x.oh || x.rule.launch_until);
   }
   function shelfUnits(pid) {
     // latest answer per shop for this product
@@ -88,19 +122,23 @@ export function install(C) {
     rows.sort((a, b) => rank[a.r.status] - rank[b.r.status] || (a.r.daysLeft ?? 1e9) - (b.r.daysLeft ?? 1e9));
     const tag = (s) => s === "order_now" ? `<span class="pill down">Order now</span>` : s === "order_soon" ? `<span class="pill warn">Order soon</span>` : s === "ok" ? `<span class="pill up">Fine</span>` : "";
     const head = `<h2 class="sec">Stock and <i>reorders</i></h2><p class="sub">Where your units are, how fast they sell, and when to order again. Orders take about ${lead} days from order to arrival. Tap a product to set its MOQ${tip("moq")}, case pack${tip("case_pack")}, busy months${tip("season")}, or launch mode${tip("launch")}.</p>`;
-    if (!rows.length) return head + `<div class="card empty"><h3>Nothing to <i>count</i> yet</h3>Products show here once they have stock, sales, or an order on the way.${W()?.is_home ? "" : " Store connections that bring in stock and sales are coming next."}</div>`;
-    const anyShelf = rows.some((x) => x.shelf);
-    return head + `<div class="card tw"><table class="rt"><tr><th>Product</th><th class="num">Being made</th><th class="num">On the way</th><th class="num">In stock</th>${anyShelf ? `<th class="num">On shop shelves${tip("shelf")}</th>` : ""}<th class="num">Sold, 30 days</th><th class="num">Days left</th><th></th></tr>${rows.slice(0, 200).map((x) => {
+    if (!rows.length) return head + `<div class="card empty"><h3>Nothing to <i>count</i> yet</h3>${W()?.is_home || S.demo ? "Products show here once they have stock, sales, or an order on the way." : "Add a product under Products. Then type how many you have and about how many you sell a month, and reorder dates show here."}</div>`;
+    const anyShelf = rows.some((x) => x.shelf), missing = rows.filter((x) => x.missing);
+    const prompt = missing.length && canEdit() ? `<div class="card"><b>Add what you have</b><p class="sub" style="margin:4px 0 6px">Type how many you have on hand and about how many you sell a month, and we'll work out days left and when to reorder.</p>${missing.slice(0, 5).map((x) => `<div class="item" data-rule="${esc(x.p.id)}" style="cursor:pointer">${esc(C.prodName(x.p.id))} <span class="link">Add count and pace</span></div>`).join("")}${missing.length > 5 ? `<p class="note">And ${missing.length - 5} more below.</p>` : ""}</div>` : "";
+    return head + prompt + `<div class="card tw"><table class="rt"><tr><th>Product</th><th class="num">Being made</th><th class="num">On the way</th><th class="num">In stock</th>${anyShelf ? `<th class="num">On shop shelves${tip("shelf")}</th>` : ""}<th class="num">Sold, 30 days</th><th class="num">Days left</th><th></th></tr>${rows.slice(0, 200).map((x) => {
       const chs = Object.entries(x.ch).sort((a, b) => b[1] - a[1]), sold = chs.reduce((a, c) => a + c[1], 0);
       const why = [x.r.launch ? "launch pace" : "", x.rule.moq ? "MOQ " + int(x.rule.moq) : "", x.rule.case_pack > 1 ? "cases of " + int(x.rule.case_pack) : ""].filter(Boolean).join(", ");
-      return `<tr data-rule="${esc(x.p.id)}" style="cursor:pointer"><td>${esc(x.p.product_title)}<small>${esc(x.p.variant_title || "")}</small></td><td class="num" data-l="Being made">${x.make ? int(x.make) : ""}</td><td class="num" data-l="On the way">${x.way ? int(x.way) : ""}</td><td class="num" data-l="In stock">${int(x.oh)}</td>${anyShelf ? `<td class="num" data-l="On shop shelves">${x.shelf ? int(x.shelf) : ""}</td>` : ""}<td class="num" data-l="Sold, 30 days">${int(sold)}${chs.length ? `<small>${chs.slice(0, 3).map(([c, q]) => esc(c) + " " + int(q)).join(", ")}</small>` : ""}</td><td class="num" data-l="Days left">${x.r.daysLeft ?? "–"}</td><td>${tag(x.r.status)}${["order_now", "order_soon"].includes(x.r.status) ? `<small>${int(x.r.units)} units by ${fmtDay(x.r.orderBy)}${why ? " (" + esc(why) + ")" : ""}</small>` : ""}</td></tr>`;
-    }).join("")}</table></div><p class="note">Days left counts stock plus orders on the way at the last 60 days' pace, adjusted for busy months. Units on shop shelves are what shops told you through shelf checks${tip("shelf")}, and aren't counted as yours.</p>`;
+      return `<tr data-rule="${esc(x.p.id)}" style="cursor:pointer"><td>${esc(x.p.product_title)}<small>${esc(x.p.variant_title || "")}</small></td><td class="num" data-l="Being made">${x.make ? int(x.make) : ""}</td><td class="num" data-l="On the way">${x.way ? int(x.way) : ""}</td><td class="num" data-l="In stock">${x.typed && x.rule.on_hand_count == null ? "–" : int(x.oh)}</td>${anyShelf ? `<td class="num" data-l="On shop shelves">${x.shelf ? int(x.shelf) : ""}</td>` : ""}<td class="num" data-l="Sold, 30 days">${x.typed ? (x.rule.monthly_sales != null ? int(x.rule.monthly_sales) + "<small>a month, typed</small>" : "–") : int(sold)}${chs.length ? `<small>${chs.slice(0, 3).map(([c, q]) => esc(c) + " " + int(q)).join(", ")}</small>` : ""}</td><td class="num" data-l="Days left">${x.r.daysLeft ?? "–"}</td><td>${tag(x.r.status)}${["order_now", "order_soon"].includes(x.r.status) ? `<small>${int(x.r.units)} units by ${fmtDay(x.r.orderBy)}${why ? " (" + esc(why) + ")" : ""}</small>` : ""}</td></tr>`;
+    }).join("")}</table></div><p class="note">Days left counts stock plus orders on the way, at the last 60 days' store sales or at the monthly pace you typed, adjusted for busy months. For products you count yourself, in stock is your count, less what sells each day, plus what you receive. Units on shop shelves are what shops told you through shelf checks${tip("shelf")}, and aren't counted as yours.</p>`;
   }
   function wireStock() { $("view").querySelectorAll("[data-rule]").forEach((el) => el.onclick = () => openRule(el.dataset.rule)); }
   function openRule(pid) {
     const p = S.prods.find((x) => x.id === pid); if (!p) return;
     const r = { safety_days: 14, season: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], alert: true, ...ruleOf(pid) };
+    const typed = usesTyped(p), now = typedOnHand(pid);
     openDrawer(`<div class="evtop"><div><h3>Reorder <i>rules</i></h3><div class="evsum">${esc(C.prodName(pid))}</div></div>${xBtn}</div>
+    ${typed ? `<h4>What you have</h4><div class="row2"><label class="f">On hand<input id="rOh" type="number" min="0" value="${r.on_hand_count ?? ""}" ${canEdit() ? "" : "disabled"}></label><label class="f">Sells about, a month<input id="rMs" type="number" min="0" step="0.1" value="${r.monthly_sales ?? ""}" ${canEdit() ? "" : "disabled"}></label></div>
+    <p class="note">${now != null ? `Counted ${fmtDay(localDay(r.on_hand_at))}. About ${int(now)} in stock today: your count, less what sells each day, plus what you've received since. Type a new count any time.` : "Count what's on your shelves today. From then on we take off what sells each day and add what you receive."}</p>` : ""}
     <div class="row2"><label class="f">MOQ${tip("moq")}<input id="rMoq" type="number" min="0" value="${r.moq ?? ""}"></label><label class="f">Case pack${tip("case_pack")}<input id="rCase" type="number" min="1" value="${r.case_pack ?? ""}"></label></div>
     <div class="row2"><label class="f">Cushion days<input id="rSafe" type="number" min="0" max="365" value="${r.safety_days}"></label><label class="f" style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="rAlert" ${r.alert ? "checked" : ""} style="width:auto">Tell me when it's time to order</label></div>
     <h4>Busy months${tip("season")}</h4><div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px">${MONTHS.map((m, i) => `<label class="f" style="margin:0">${m}<input data-m="${i}" type="number" min="0" max="10" step="0.1" value="${r.season?.[i] ?? 1}"></label>`).join("")}</div>
@@ -109,6 +147,12 @@ export function install(C) {
     if ($("rSave")) $("rSave").onclick = async () => {
       const row = { product_id: pid, workspace_id: S.ws, moq: n($("rMoq").value), case_pack: n($("rCase").value), safety_days: Number($("rSafe").value) || 0, alert: $("rAlert").checked,
         season: [...$("ev").querySelectorAll("[data-m]")].map((x) => Number(x.value) || 1), launch_daily: n($("rLd").value), launch_until: $("rLu").value || null, updated_at: new Date().toISOString() };
+      if (typed) {
+        const c = n($("rOh").value), was = ruleOf(pid);
+        row.on_hand_count = c == null ? null : Math.max(0, c); row.monthly_sales = n($("rMs").value);
+        // a new count restarts the clock; saving other fields keeps the day it was counted
+        row.on_hand_at = row.on_hand_count == null ? null : (Number(was.on_hand_count) === row.on_hand_count && was.on_hand_at ? was.on_hand_at : new Date().toISOString());
+      }
       if (!S.demo) { const e = await sb.from("stockist_reorder_rules").upsert(row); if (e.error) return msg("rMsg", e.error.message); }
       S.rules = [row, ...(S.rules ?? []).filter((x) => x.product_id !== pid)]; C.draw(); closeDrawer();
     };
@@ -124,7 +168,7 @@ export function install(C) {
     ${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addQ">Add a quote</button><button class="btn ghost" id="addS">Add a sample</button></div>` : ""}
     ${groups.size ? [...groups.values()].map((qs) => `<div class="card tw"><b>${esc(qs[0].item)}</b><table class="rt" style="margin-top:8px"><tr><th>Factory</th><th class="num">Per unit</th><th class="num">MOQ${tip("moq")}</th><th class="num">Days to make</th><th class="num">First order</th><th>Terms${tip("deposit")}</th><th></th></tr>${qs.map((q, i) => `<tr data-q="${esc(q.id)}" style="cursor:pointer"><td>${esc(C.partner(q.partner_id)?.name ?? "Factory")}<small>${fmtDay(q.quoted_on)}</small></td><td class="num" data-l="Per unit">${usd(q.unitUsd, 2)}${q.currency && q.currency !== "USD" ? `<small>${esc(q.currency)} ${Number(q.unit_price).toFixed(2)}</small>` : ""}${i === 0 && qs.length > 1 ? `<small>Lowest</small>` : ""}</td><td class="num" data-l="MOQ">${q.moq ? int(q.moq) : ""}</td><td class="num" data-l="Days">${q.lead_days ?? ""}</td><td class="num" data-l="First order">${usd(q.firstOrder)}</td><td>${esc(q.terms || "")}</td><td>${st(q.status)}</td></tr>`).join("")}</table></div>`).join("") : `<div class="card empty"><h3>No quotes <i>yet</i></h3>Add what each factory quoted for the same product, and we line them up by price, MOQ, and time to make.</div>`}
     <h3 class="sec" style="font-size:22px;margin-top:18px">Your <i>samples</i></h3>
-    ${(S.samples ?? []).length ? `<div class="card tw"><table class="rt"><tr><th>Sample</th><th>From</th><th>Status</th><th class="num">Cost</th><th class="num">Rating</th></tr>${S.samples.map((s) => `<tr data-s="${esc(s.id)}" style="cursor:pointer"><td>${esc(s.item)}<small>${fmtDay(s.requested_on)}</small></td><td>${esc(C.partner(s.partner_id)?.name ?? "")}</td><td>${esc(SAMPLE[s.status] ?? s.status)}${s.received_on ? `<small>${fmtDay(s.received_on)}</small>` : ""}</td><td class="num">${s.cost != null ? usd(s.cost, 2) : ""}</td><td class="num">${s.rating ? "★".repeat(s.rating) : ""}</td></tr>`).join("")}</table></div>` : `<div class="card empty">No samples yet. Add one when you ask a factory for it, and rate it when it arrives.</div>`}`;
+    ${(S.samples ?? []).length ? `<div class="card tw"><table class="rt"><tr><th>Sample</th><th>From</th><th>Status</th><th class="num">Cost</th><th class="num">Rating</th></tr>${S.samples.map((s) => `<tr data-s="${esc(s.id)}" style="cursor:pointer"><td>${esc(s.item)}<small>${fmtDay(s.requested_on)}</small></td><td>${esc(C.partner(s.partner_id)?.name ?? "")}</td><td>${esc(SAMPLE[s.status] ?? s.status)}${s.received_on ? `<small>${fmtDay(s.received_on)}</small>` : ""}</td><td class="num">${s.cost != null ? usd(s.cost, 2) : ""}</td><td class="num">${s.rating ? `<span class="stars">${"★".repeat(s.rating)}</span>` : ""}</td></tr>`).join("")}</table></div>` : `<div class="card empty">No samples yet. Add one when you ask a factory for it, and rate it when it arrives.</div>`}`;
   }
   function wireSourcing() {
     if ($("addQ")) $("addQ").onclick = () => openQuote();
@@ -326,19 +370,21 @@ export function install(C) {
 
   // ---------- cash ----------
   function inflowPerDay() {
-    // expected sales cash a day: last 60 days' net sales (home brand), else 0
+    // expected sales cash a day: last 60 days' net store sales, plus an estimate for products counted by hand
     const tot = (S.sales ?? []).reduce((a, l) => a + (Number(l.net) || 0), 0);
-    return tot / 60;
+    return tot / 60 + typedInflowPerDay();
   }
+  // the monthly pace you typed, times the selling price
+  const typedInflowPerDay = () => (S.prods ?? []).filter((p) => p.status !== "ARCHIVED" && usesTyped(p)).reduce((a, p) => a + Math.max(0, Number(ruleOf(p.id).monthly_sales) || 0) / 30 * (Number(p.price) || 0), 0);
   function vCash() {
     if (!canEdit()) return `<h2 class="sec">Cash <i>ahead</i></h2><div class="card empty">Only owners and admins see payments.</div>`;
-    const t = today(), inflow = inflowPerDay(), rows = cashWeeks(S.payments ?? [], { start: t, weeks: 12, inflowPerDay: inflow, opening: 0 });
+    const t = today(), inflow = inflowPerDay(), est = typedInflowPerDay() > 0, rows = cashWeeks(S.payments ?? [], { start: t, weeks: 12, inflowPerDay: inflow, opening: 0 });
     const upcoming = (S.payments ?? []).filter((p) => !p.paid_on).sort((a, z) => String(a.due_on ?? "9").localeCompare(String(z.due_on ?? "9")));
     const ord = (pid) => S.purch.find((b) => b.id === pid);
     const max = Math.max(1, ...rows.map((r) => Math.max(r.out, r.in)));
-    return `<h2 class="sec">Cash <i>ahead</i></h2><p class="sub">What your orders will cost you and when, week by week${inflow ? ", next to what sales usually bring in" : ""}. Add payments on each order.</p>
-    <div class="kpis"><div class="kpi"><b>${usd(upcoming.reduce((a, p) => a + Number(p.amount), 0))}</b><span>Still to pay</span></div><div class="kpi"><b>${usd(rows.slice(0, 4).reduce((a, r) => a + r.out, 0))}</b><span>Due in 4 weeks</span></div>${inflow ? `<div class="kpi"><b>${usd(inflow * 7)}</b><span>Sales a week, usual</span></div>` : ""}<div class="kpi"><b>${usd((S.payments ?? []).filter((p) => p.paid_on).reduce((a, p) => a + Number(p.amount), 0))}</b><span>Paid so far</span></div></div>
-    <div class="card tw"><table class="rt"><tr><th>Week of</th><th class="num">Going out</th>${inflow ? `<th class="num">Sales in</th><th class="num">Net</th>` : ""}<th style="width:40%"></th></tr>${rows.map((r) => `<tr><td>${fmtDay(r.week)}${r.overdue ? `<small>${usd(r.overdue)} overdue</small>` : ""}</td><td class="num" data-l="Out">${r.out ? usd(r.out) : ""}</td>${inflow ? `<td class="num" data-l="In">${usd(r.in)}</td><td class="num" data-l="Net">${usd(r.net)}</td>` : ""}<td><div style="height:8px;border-radius:4px;background:var(--accent,#c0613f);width:${Math.round(r.out / max * 100)}%"></div>${inflow ? `<div style="height:8px;border-radius:4px;background:var(--line);margin-top:3px;width:${Math.round(r.in / max * 100)}%"></div>` : ""}</td></tr>`).join("")}</table></div>
+    return `<h2 class="sec">Cash <i>ahead</i></h2><p class="sub">What your orders will cost you and when, week by week${inflow ? (est ? ", next to an estimate of sales from the monthly pace you typed" : ", next to what sales usually bring in") : ""}. Add payments on each order.</p>
+    <div class="kpis"><div class="kpi"><b>${usd(upcoming.reduce((a, p) => a + Number(p.amount), 0))}</b><span>Still to pay</span></div><div class="kpi"><b>${usd(rows.slice(0, 4).reduce((a, r) => a + r.out, 0))}</b><span>Due in 4 weeks</span></div>${inflow ? `<div class="kpi"><b>${usd(inflow * 7)}</b><span>${est ? "Sales a week, estimate" : "Sales a week, usual"}</span></div>` : ""}<div class="kpi"><b>${usd((S.payments ?? []).filter((p) => p.paid_on).reduce((a, p) => a + Number(p.amount), 0))}</b><span>Paid so far</span></div></div>
+    <div class="card tw"><table class="rt"><tr><th>Week of</th><th class="num">Going out</th>${inflow ? `<th class="num">Sales in${est ? " (estimate)" : ""}</th><th class="num">Net</th>` : ""}<th style="width:40%"></th></tr>${rows.map((r) => `<tr><td>${fmtDay(r.week)}${r.overdue ? `<small>${usd(r.overdue)} overdue</small>` : ""}</td><td class="num" data-l="Out">${r.out ? usd(r.out) : ""}</td>${inflow ? `<td class="num" data-l="In">${usd(r.in)}</td><td class="num" data-l="Net">${usd(r.net)}</td>` : ""}<td><div style="height:8px;border-radius:4px;background:var(--accent,#c0613f);width:${Math.round(r.out / max * 100)}%"></div>${inflow ? `<div style="height:8px;border-radius:4px;background:var(--line);margin-top:3px;width:${Math.round(r.in / max * 100)}%"></div>` : ""}</td></tr>`).join("")}</table></div>
     <div class="card"><b>Coming up</b>${upcoming.length ? upcoming.slice(0, 30).map((p) => `<div class="item">${esc(PAYK[p.kind])} ${usd(p.amount, 2)} · ${esc(ord(p.purchase_id)?.supplier ?? "")}${p.due_on ? ` · due ${fmtDay(p.due_on)}` : ""} <button class="link" data-paid="${esc(p.id)}">Mark paid</button></div>`).join("") : `<div class="item">Nothing to pay. Add a deposit and balance from any order's Payments.</div>`}</div>
     <p class="note">We keep records only. Nothing here moves money.</p>`;
   }
@@ -419,7 +465,8 @@ export function install(C) {
       { id: "py4", purchase_id: "b1", kind: "freight", amount: 610, due_on: addDays(t, 2) },
     ];
     S.qc = [{ id: "qc1", purchase_id: "b1", source: "supplier", inspected_on: addDays(t, -12), units_checked: 80, defects: 1, result: "pass", checklist: [], photos: [] }];
-    S.bills = []; S.rules = [{ product_id: "p1", moq: 100, case_pack: 12, safety_days: 14, season: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1.4, 2, 2.2] }];
+    S.bills = []; S.rules = [{ product_id: "p1", moq: 100, case_pack: 12, safety_days: 14, season: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1.4, 2, 2.2] },
+      { product_id: "p4", moq: 200, case_pack: 24, safety_days: 14, on_hand_count: 400, on_hand_at: addDays(t, -10) + "T10:00:00Z", monthly_sales: 90 }];
     S.receipts = [{ id: "rc1", purchase_id: "b3", received_on: addDays(t, -82), place: "Home", lines: [{ description: "Cloud plush bed", expected: 100, counted: 98, damaged: 1 }] }];
     S.wsale = [
       { shop: "Paws and Petals", day: addDays(t, -130), units: 24 }, { shop: "Paws and Petals", day: addDays(t, -86), units: 24 }, { shop: "Paws and Petals", day: addDays(t, -41), units: 36 },
@@ -430,7 +477,7 @@ export function install(C) {
   }
 
   return {
-    load, demo, needsYou, wireNeeds, orderBtns, orderSummary, wireOrderExtras, partnerScore,
+    load, demo, needsYou, wireNeeds, orderBtns, orderSummary, wireOrderExtras, partnerScore, usesTyped, typedOnHand,
     tabs: [["sourcing", "Sourcing"], ["wholesale", "Wholesale"], ["cash", "Cash"]],
     views: { stock: vStock, sourcing: vSourcing, cash: vCash, wholesale: vWholesale },
     wires: { stock: wireStock, sourcing: wireSourcing, cash: wireCash, wholesale: wireWholesale },

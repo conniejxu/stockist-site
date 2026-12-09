@@ -393,7 +393,7 @@ function vStock() {
   rows.sort((a, b) => rank[a.r.status] - rank[b.r.status] || (a.r.daysLeft ?? 1e9) - (b.r.daysLeft ?? 1e9));
   const tag = (s) => s === "order_now" ? `<span class="pill down">Order now</span>` : s === "order_soon" ? `<span class="pill warn">Order soon</span>` : s === "ok" ? `<span class="pill up">Fine</span>` : "";
   const head = `<h2 class="sec">Stock and <i>reorders</i></h2><p class="sub">Where your units are, how fast they sell, and when to order again. Your orders take about ${lead} days from order to arrival, plus 14 days of cushion.</p>`;
-  if (!rows.length) return head + `<div class="card empty"><h3>Nothing to <i>count</i> yet</h3>Products show here once they have stock, sales, or an order on the way.${W()?.is_home ? "" : " Store connections that bring in stock and sales are coming next."}</div>`;
+  if (!rows.length) return head + `<div class="card empty"><h3>Nothing to <i>count</i> yet</h3>Products show here once they have stock, sales, or an order on the way.${W()?.is_home ? "" : " Add a product, then type how many you have and about how many you sell a month."}</div>`;
   return head + `<div class="card tw"><table class="rt"><tr><th>Product</th><th class="num">Being made</th><th class="num">On the way</th><th class="num">In stock</th><th class="num">Sold, 30 days</th><th class="num">Days left</th><th></th></tr>${rows.slice(0, 200).map((x) => {
     const chs = Object.entries(x.ch).sort((a, b) => b[1] - a[1]), sold = chs.reduce((a, c) => a + c[1], 0);
     return `<tr><td>${esc(x.p.product_title)}<small>${esc(x.p.variant_title || "")}</small></td><td class="num" data-l="Being made">${x.make ? int(x.make) : ""}</td><td class="num" data-l="On the way">${x.way ? int(x.way) : ""}</td><td class="num" data-l="In stock">${int(x.oh)}</td><td class="num" data-l="Sold, 30 days">${int(sold)}${chs.length ? `<small>${chs.slice(0, 3).map(([c, q]) => esc(c) + " " + int(q)).join(", ")}</small>` : ""}</td><td class="num" data-l="Days left">${x.r.daysLeft ?? "–"}</td><td>${tag(x.r.status)}${["order_now", "order_soon"].includes(x.r.status) ? `<small>About ${int(Math.max(0, x.r.suggestUnits))} units</small>` : ""}</td></tr>`;
@@ -401,9 +401,9 @@ function vStock() {
 }
 
 function vProducts() {
-  const head = `<h2 class="sec">Your <i>products</i></h2><p class="sub">${W()?.is_home ? `These come from your stores through The Profitist${tip("profitist")}.` : "Add the products you order from suppliers. Store connections come next."}</p>${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addProd">Add a product</button></div>` : ""}`;
+  const head = `<h2 class="sec">Your <i>products</i></h2><p class="sub">${W()?.is_home ? `These come from your stores through The Profitist${tip("profitist")}.` : "Add the products you order from suppliers. Then set each one's on-hand count and monthly pace under Stock and reorders."}</p>${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addProd">Add a product</button></div>` : ""}`;
   if (!S.prods.length) return head + `<div class="card empty"><h3>No products <i>yet</i></h3>Add one, then use it on a supplier order.</div>`;
-  return head + `<div class="card tw"><table><tr><th>Product</th><th>SKU</th>${isTeam() ? "" : `<th class="num">Price</th>`}<th class="num">In stock</th>${isTeam() ? "" : `<th>HTS code${tip("hts")}</th>`}</tr>${S.prods.slice(0, 400).map((p) => `<tr data-open="product:${esc(p.id)}"><td>${esc(p.product_title)}<small>${esc(p.variant_title || "")}</small></td><td>${esc(p.sku || "")}</td>${isTeam() ? "" : `<td class="num">${p.price != null ? usd(p.price, 2) : ""}</td>`}<td class="num">${p.on_hand != null ? int(p.on_hand) : ""}</td>${isTeam() ? "" : `<td>${esc(htsOf(p.id)?.hts_code ?? "")}</td>`}</tr>`).join("")}</table></div>`;
+  return head + `<div class="card tw"><table><tr><th>Product</th><th>SKU</th>${isTeam() ? "" : `<th class="num">Price</th>`}<th class="num">In stock</th>${isTeam() ? "" : `<th>HTS code${tip("hts")}</th>`}</tr>${S.prods.slice(0, 400).map((p) => `<tr data-open="product:${esc(p.id)}"><td>${esc(p.product_title)}<small>${esc(p.variant_title || "")}</small></td><td>${esc(p.sku || "")}</td>${isTeam() ? "" : `<td class="num">${p.price != null ? usd(p.price, 2) : ""}</td>`}<td class="num">${((v) => v != null ? int(v) : "")(X.usesTyped(p) ? X.typedOnHand(p.id) : p.on_hand)}</td>${isTeam() ? "" : `<td>${esc(htsOf(p.id)?.hts_code ?? "")}</td>`}</tr>`).join("")}</table></div>`;
 }
 function wireProducts() { if ($("addProd")) $("addProd").onclick = () => openProduct(); }
 function openProduct(id) {
@@ -555,14 +555,12 @@ function openPartner(id) {
 const PLANS = [
   ["Price", "$0", "$19 a month", "$49 a month", "$99 a month"],
   ["Open orders", "2 at a time", "10 at a time", "Unlimited", "Unlimited"],
-  ["Stores and channels", "1", "3", "All", "All"],
   ["Landed cost and duties", "yes", "yes", "yes", "yes"],
+  ["Stock and reorder dates", "yes", "yes", "yes", "yes"],
   ["Supplier links", "yes", "yes", "yes", "yes"],
-  ["Reorder alerts", "", "yes", "yes", "yes"],
   ["Container tracking", "", "", "yes", "yes"],
   ["Shipping compare", "", "", "yes", "yes"],
   ["Several brands and team seats", "", "", "", "yes"],
-  ["Exports for your accountant", "", "", "", "yes"],
 ];
 const SUITE = [
   ["The Profitist", "Money and business numbers in one dashboard.", "https://theprofitist.app", "profitist"],
@@ -705,6 +703,7 @@ function startDemo() {
     { id: "p1", product_title: "Cloud plush bed", variant_title: "Oat", sku: "BED-OAT", price: 89, on_hand: 42, shopify_variant_id: "d1", status: "ACTIVE" },
     { id: "p2", product_title: "Biscuit squeaky toy", variant_title: "", sku: "TOY-BIS", price: 18, on_hand: 130, shopify_variant_id: "d2", status: "ACTIVE" },
     { id: "p3", product_title: "Walk leash", variant_title: "Sand", sku: "LSH-SND", price: 38, on_hand: 9, shopify_variant_id: "d3", status: "ACTIVE" },
+    { id: "p4", product_title: "Travel water bowl", variant_title: "", sku: "BWL-TRV", price: 14, shopify_variant_id: "manual:demo-p4", status: "ACTIVE" },
   ];
   S.partners = [{ id: "f1", kind: "factory", name: "Yiwu Brightpet Co.", city: "Yiwu", country: "CN", makes: "Plush toys and beds" }, { id: "w1", kind: "forwarder", name: "Harbor Line Logistics", city: "Shenzhen", country: "CN", makes: "" }];
   S.purch = [
