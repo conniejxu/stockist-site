@@ -3,7 +3,7 @@
 import { paymentPlan, cashWeeks, reorderPlan, wholesaleTiming, receiveSummary, qcResult, supplierScore, compareQuotes, QC_CHECKLIST, TERMS } from "./scope-lib.js";
 
 export function install(C) {
-  const { S, $, esc, usd, int, today, addDays, fmtDay, tip, openDrawer, closeDrawer, xBtn, canEdit, W, sb, call } = C;
+  const { S, $, esc, usd, int, today, addDays, fmtDay, tip, openDrawer, closeDrawer, xBtn, canEdit, isTeam, W, sb, call } = C;
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const PAYK = { deposit: "Deposit", balance: "Balance", freight: "Freight", duty: "Duty", fees: "Fees", sample: "Samples", other: "Other" };
   const SAMPLE = { requested: "Asked for", shipped: "On the way", received: "Arrived", approved: "Approved", rejected: "Passed on" };
@@ -30,7 +30,9 @@ export function install(C) {
 
   // ---------- data ----------
   async function load() {
-    const ws = S.ws, t = (name, order = "created_at") => sb.from(name).select("*").eq("workspace_id", ws).order(order, { ascending: false }).then((r) => r.error ? [] : r.data ?? []);
+    // Team members can't read quotes, samples, payments, bills, or wholesale orders, so we skip them.
+    const ws = S.ws, team = isTeam(), costly = ["stockist_quotes", "stockist_samples", "stockist_payments", "stockist_invoices", "stockist_wholesale_orders"];
+    const t = (name, order = "created_at") => team && costly.includes(name) ? Promise.resolve([]) : sb.from(name).select("*").eq("workspace_id", ws).order(order, { ascending: false }).then((r) => r.error ? [] : r.data ?? []);
     const [squotes, samples, payments, qc, bills, rules, shelves, receipts, wsale] = await Promise.all([
       t("stockist_quotes", "quoted_on"), t("stockist_samples", "requested_on"), t("stockist_payments"), t("stockist_qc", "inspected_on"), t("stockist_invoices"),
       t("stockist_reorder_rules", "updated_at"), t("stockist_shelf_checks"), t("stockist_receipts", "received_on"), t("stockist_wholesale_orders", "day"),
@@ -272,7 +274,7 @@ export function install(C) {
       if (e.error) return msg("rcMsg", e.error.message);
       const j = C.jOf(bid);
       if (["production", "ready", "in_transit", "at_port"].includes(j.stage)) {
-        await sb.from("profitist_journey").upsert({ purchase_id: bid, stage: "at_warehouse", arrived_on: day, updated_at: new Date().toISOString() }, { onConflict: "purchase_id" });
+        if (!isTeam()) await sb.from("profitist_journey").upsert({ purchase_id: bid, stage: "at_warehouse", arrived_on: day, updated_at: new Date().toISOString() }, { onConflict: "purchase_id" });
         const s = receiveSummary(lines);
         await sb.from("profitist_journey_events").insert({ purchase_id: bid, stage: "at_warehouse", source: "owner", note: `Received ${s.counted} of ${s.expected}${s.damaged ? `, ${s.damaged} damaged` : ""}` });
       }

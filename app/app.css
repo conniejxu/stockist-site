@@ -10,6 +10,8 @@ a{color:var(--ink)}
 .num{font-variant-numeric:tabular-nums;text-align:right}
 .btn{padding:10px 18px;border-radius:999px;background:var(--ink);color:var(--bg);border:1px solid var(--ink);cursor:pointer;font-weight:500;font-size:14px}
 .btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.btn.danger{background:var(--down);border-color:var(--down);color:#fff}
+.btn.ghost.danger{background:transparent;color:var(--down);border-color:var(--down)}
 .btn.wide{width:100%;margin-top:10px;padding:13px}
 .btn:disabled{opacity:.5}
 .link{background:none;border:0;color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer;font-size:inherit}
