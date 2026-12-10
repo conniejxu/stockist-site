@@ -1,8 +1,9 @@
-// The Stockist web app (thestockist.app/app/). Same tables as the Stock journey in The Profitist, scoped by brand workspace.
+// The Supplyist web app (thesupplyist.app/app/). Same tables as the Stock journey in The Profitist, scoped by brand workspace.
 // Reads with the signed-in user's session (RLS does the scoping); a few writes go through the `stockist` function.
 const { createClient } = window.supabase; // local copy, vendor/supabase-2.45.4.js
 import { STAGES, MODES, spreadLanded, dutyEstimate, compareShippers, reorder, leadTime, threePL } from "./journey-lib.js";
 import { install } from "./scope-web.js";
+import { installImport } from "./import-web.js";
 
 const SB = "https://bkrhwgffmqufqlpgsssj.supabase.co", KEY = "sb_publishable_-LWGYK6tH8J8PkJgu-_YEw_-Fl0L4aG";
 const FN = SB + "/functions/v1/stockist";
@@ -61,7 +62,7 @@ const W = () => S.wss.find((w) => w.id === S.ws) ?? null;
 const canEdit = () => S.demo || ["owner", "admin"].includes(W()?.role);
 // Team role: follows orders and adds updates. The database hides costs, payments, bills, and quotes from them, so we don't ask.
 const isTeam = () => !S.demo && W()?.role === "team";
-const TEAM_HIDDEN = ["sourcing", "wholesale", "cash", "ship", "duties"];
+const TEAM_HIDDEN = ["sourcing", "wholesale", "cash", "ship", "duties", "import"];
 const show = (id) => { for (const x of ["welcome", "signin", "mfa", "bye", "newws", "app"]) $(x).classList.toggle("hide", x !== id); };
 
 async function call(body) {
@@ -107,7 +108,7 @@ $("demoExit").onclick = () => { S.demo = false; history.replaceState(null, "", l
 $("sendCode").onclick = async () => {
   const em = $("em").value.trim(); if (!em) return;
   $("sendCode").disabled = true; $("siMsg").textContent = "Sending…";
-  const { error } = await sb.auth.signInWithOtp({ email: em, options: { shouldCreateUser: true, emailRedirectTo: "https://thestockist.app/app/" } });
+  const { error } = await sb.auth.signInWithOtp({ email: em, options: { shouldCreateUser: true, emailRedirectTo: "https://thesupplyist.app/app/" } });
   $("sendCode").disabled = false;
   if (error) return $("siMsg").textContent = error.message;
   $("siEmail").classList.add("hide"); $("siCode").classList.remove("hide"); $("siMsg").textContent = `Check ${em} for a 6-digit code.`; $("code").focus();
@@ -139,7 +140,7 @@ $("wsMake").onclick = async () => {
 };
 
 // ---------- shell ----------
-const TABS = [["orders", "Orders"], ["stock", "Stock and reorders"], ["sourcing", "Sourcing"], ["wholesale", "Wholesale"], ["cash", "Cash"], ["products", "Products"], ["duties", "Duties"], ["ship", "Shipping compare"], ["pl", "3PL check"], ["people", "People"], ["settings", "Plan and settings"]];
+const TABS = [["orders", "Orders"], ["stock", "Stock and reorders"], ["sourcing", "Sourcing"], ["wholesale", "Wholesale"], ["cash", "Cash"], ["products", "Products"], ["duties", "Duties"], ["ship", "Shipping compare"], ["pl", "3PL check"], ["people", "People"], ["import", "Import"], ["settings", "Plan and settings"]];
 function drawShell() {
   $("demoBar").classList.toggle("hide", !S.demo);
   $("wsPick").innerHTML = S.wss.map((w) => `<option value="${esc(w.id)}" ${w.id === S.ws ? "selected" : ""}>${esc(w.name)}</option>`).join("") + (S.demo ? "" : `<option value="__new">Add a brand…</option>`);
@@ -231,6 +232,7 @@ function closeDrawer() { $("evBg").classList.add("hide"); document.body.style.ov
 // Sourcing, payments and cash, QC, receiving, bills, wholesale, and smarter reorders (scope-web.js)
 const X = install({ S, $, esc, usd, int, today, addDays, fmtDay, tip, openDrawer, closeDrawer, xBtn, canEdit, isTeam, W, sb, call, TIPS,
   live, jOf, linesOf, unitsOf, prodName, partner, salesPace, leadTime, load, draw, drawShell, openPartner });
+const IM = installImport({ S, $, esc, today, canEdit, W, sb, call, load, draw });
 $("evBg").onclick = (e) => { if (e.target === $("evBg")) closeDrawer(); };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
 const stagePill = (s) => `<span class="pill ${s === "selling" || s === "at_warehouse" ? "up" : s === "at_port" || s === "in_transit" ? "warn" : ""}">${esc(STAGE[s] ?? s)}</span>`;
@@ -239,13 +241,13 @@ async function save(table, fn) { if (S.demo) return null; const r = await fn(sb.
 // ---------- views ----------
 function draw() {
   const v = $("view");
-  const views = { orders: vOrders, stock: vStock, products: vProducts, duties: vDuties, ship: vShip, pl: vPL, people: vPeople, settings: vSettings, ...X.views };
+  const views = { orders: vOrders, stock: vStock, products: vProducts, duties: vDuties, ship: vShip, pl: vPL, people: vPeople, settings: vSettings, ...X.views, import: IM.view };
   v.innerHTML = (views[S.view] ?? vOrders)();
   v.querySelectorAll("[data-open]").forEach((el) => el.onclick = () => {
     const [k, id] = el.dataset.open.split(":");
     ({ order: openOrder, hts: openHts, partner: openPartner, product: openProduct })[k]?.(id);
   });
-  ({ orders: wireOrders, ship: wireShip, pl: wirePL, people: wirePeople, settings: wireSettings, products: wireProducts, duties: wireDuties, ...X.wires })[S.view]?.();
+  ({ orders: wireOrders, ship: wireShip, pl: wirePL, people: wirePeople, settings: wireSettings, products: wireProducts, duties: wireDuties, ...X.wires, import: IM.wire })[S.view]?.();
   if (S.view === "orders") X.wireNeeds();
 }
 
@@ -462,7 +464,7 @@ function openLayers() {
   const keep = () => $("ev").querySelectorAll("[data-li]").forEach((el) => { const l = L[+el.dataset.li]; el.querySelectorAll("[data-f]").forEach((f) => l[f.dataset.f] = f.dataset.f === "rate" ? (Number(f.value) || 0) / 100 : f.value.trim()); });
   const drawIt = () => {
     openDrawer(`<div class="evtop"><div><h3>Duty <i>layers</i></h3><div class="evsum">Extra duties on top of the base rate${tip("layers")}. We keep the shared ones current; add your own if your broker tells you about another.</div></div>${xBtn}</div>
-    ${shared.map((l) => `<div class="item">${esc(l.label)} · ${pct(l.rate)}<small>Kept by The Stockist · checked ${fmtDay(l.checked_on)}${l.source_url ? ` · <a href="${esc(l.source_url)}" target="_blank" rel="noopener">source</a>` : ""}</small></div>`).join("")}
+    ${shared.map((l) => `<div class="item">${esc(l.label)} · ${pct(l.rate)}<small>Kept by The Supplyist · checked ${fmtDay(l.checked_on)}${l.source_url ? ` · <a href="${esc(l.source_url)}" target="_blank" rel="noopener">source</a>` : ""}</small></div>`).join("")}
     ${L.map((l, i) => `<div class="item" data-li="${i}"><div class="row2" style="margin-top:0"><label class="f">Name<input data-f="label" value="${esc(l.label)}"></label><label class="f">Rate (%)<input data-f="rate" type="number" step="0.1" value="${Math.round(Number(l.rate) * 1000) / 10}"></label></div><div class="row2"><label class="f">Codes starting with (blank for all)<input data-f="hts_prefix" value="${esc(l.hts_prefix ?? "")}"></label><label class="f">Country<input data-f="origin" value="${esc(l.origin ?? "CN")}"></label></div><div class="row2"><label class="f">Starts<input data-f="starts_on" type="date" value="${l.starts_on ?? ""}"></label><label class="f">Ends<input data-f="ends_on" type="date" value="${l.ends_on ?? ""}"></label></div><label class="f">Source link<input data-f="source_url" value="${esc(l.source_url ?? "")}"></label></div>`).join("")}
     <div class="btns"><button class="btn ghost" id="lAdd">Add a layer</button><button class="btn" id="lSave">Save, checked today</button></div><div class="msg" id="lMsg"></div>`);
     $("lAdd").onclick = () => { keep(); L.push({ label: "", origin: "CN", hts_prefix: "", rate: 0, starts_on: today() }); drawIt(); };
@@ -582,7 +584,7 @@ function vSettings() {
   const myRole = { owner: "Owner", admin: "Admin", team: "Team" };
   return `<h2 class="sec">Plan and <i>settings</i></h2><p class="sub">${esc(w.name)} is on the ${PLAN_NAME[w.plan] ?? "Free"} plan${w.is_home ? `, included with The Profitist${tip("profitist")}` : ""}. You're ${w.role === "admin" ? "an" : "the"} ${myRole[w.role]?.toLowerCase() ?? "owner"}.</p>
   <div class="card tw"><table class="plans"><tr><th></th>${cols.map((c, i) => `<th class="${i === 3 ? "top-plan" : ""}">${PLAN_NAME[c]}${w.plan === c ? `<br><span class="pill kraft">Yours</span>` : ""}</th>`).join("")}</tr>${PLANS.map((r) => `<tr><td>${esc(r[0])}${r[0] === "Open orders" ? tip("open") : r[0].startsWith("Several") ? tip("team") : ""}</td>${r.slice(1).map((v) => `<td>${cell(v)}</td>`).join("")}</tr>`).join("")}</table>
-  <p class="note">The Free plan stays free. Paid plans open soon. To move up early, write to <a href="mailto:hello@thestockist.app">hello@thestockist.app</a>. Profitist subscribers get Starter included.</p></div>
+  <p class="note">The Free plan stays free. Paid plans open soon. To move up early, write to <a href="mailto:hello@thesupplyist.app">hello@thesupplyist.app</a>. Profitist subscribers get Starter included.</p></div>
   ${w.plan === "pro" && canEdit() && !S.demo ? `<div class="card"><b>Team${tip("team")}</b>
     ${S.members.map((m) => `<div class="item">${m.user_id === S.user?.id ? "You" : "Teammate"} · ${myRole[m.role]}${w.role === "owner" && m.user_id !== S.user?.id ? ` <button class="link" data-rm="${esc(m.user_id)}">Remove</button>` : ""}</div>`).join("")}
     ${S.invites.map((i) => `<div class="item">${esc(i.email)} · ${myRole[i.role]}<small>Invited, joins at first sign-in</small></div>`).join("")}
@@ -591,7 +593,7 @@ function vSettings() {
   ${S.demo ? "" : `<div class="card"><b>Your account</b>
     <div class="item">Two-step sign-in<small id="mfaState">Checking…</small></div>
     <div class="btns"><button class="btn ghost hide" id="mfaAdd">Add an authenticator</button><button class="btn ghost hide" id="mfaDel">Remove the authenticator</button><button class="btn ghost danger" id="delAcct">Delete account</button></div><div class="msg" id="acctMsg"></div></div>`}
-  <div class="card"><div class="btns" style="margin:0"><button class="btn ghost" id="wnOpen">What's new</button><a class="btn ghost" href="mailto:hello@thestockist.app" style="text-decoration:none">Write to us</a>${S.demo ? "" : `<button class="btn ghost" id="signOut">Sign out</button>`}</div></div>`;
+  <div class="card"><div class="btns" style="margin:0"><button class="btn ghost" id="wnOpen">What's new</button><a class="btn ghost" href="mailto:hello@thesupplyist.app" style="text-decoration:none">Write to us</a>${S.demo ? "" : `<button class="btn ghost" id="signOut">Sign out</button>`}</div></div>`;
 }
 function wireSettings() {
   $("wnOpen").onclick = () => whatsNew(true);
@@ -664,10 +666,10 @@ async function openDeleteAccount() {
     let r;
     try {
       const res = await fetch(SB + "/functions/v1/account-delete", { method: "POST", headers: { authorization: "Bearer " + (session?.access_token ?? ""), apikey: KEY, "content-type": "application/json" }, body: JSON.stringify({ app: "stockist" }) });
-      r = await res.json().catch(() => ({ error: "Something went wrong. Try again, or email hello@thestockist.app." }));
-      if (!res.ok && !r.error) r.error = "Something went wrong. Try again, or email hello@thestockist.app.";
+      r = await res.json().catch(() => ({ error: "Something went wrong. Try again, or email hello@thesupplyist.app." }));
+      if (!res.ok && !r.error) r.error = "Something went wrong. Try again, or email hello@thesupplyist.app.";
     } catch { r = { error: "Network problem. Try again." }; }
-    if (r.error || !r.ok) return fail(r.error ?? "Something went wrong. Try again, or email hello@thestockist.app.");
+    if (r.error || !r.ok) return fail(r.error ?? "Something went wrong. Try again, or email hello@thesupplyist.app.");
     await sb.auth.signOut({ scope: "local" }).catch(() => {});
     for (const k of Object.keys(localStorage)) if (k.startsWith("st.") || k.startsWith("stockist.")) localStorage.removeItem(k);
     closeDrawer(); S.user = null; S.wss = []; show("bye");

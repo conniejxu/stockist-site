@@ -1,4 +1,4 @@
-// The Stockist, broader scope: pure helpers (no DOM, no network). Tested in test/scope-lib.test.mjs.
+// The Supplyist, broader scope: pure helpers (no DOM, no network). Tested in test/scope-lib.test.mjs.
 const n = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
 const r2 = (x) => Math.round(x * 100) / 100;
 const dayMs = 864e5;

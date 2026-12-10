@@ -1,4 +1,4 @@
-// The Stockist, broader scope (Dec 8, 2026): sourcing, payments and cash, QC, receiving, bills, wholesale, smarter reorders.
+// The Supplyist, broader scope (Dec 8, 2026): sourcing, payments and cash, QC, receiving, bills, wholesale, smarter reorders.
 // Installed by app.js with a context of its helpers, so this file has no globals of its own.
 import { paymentPlan, cashWeeks, reorderPlan, typedStock, wholesaleTiming, receiveSummary, qcResult, supplierScore, compareQuotes, QC_CHECKLIST, TERMS } from "./scope-lib.js";
 

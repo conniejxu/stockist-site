@@ -114,3 +114,5 @@ td small{display:block;color:var(--mute)}
   table.rt td[data-l]:empty{display:none}
   .ws .pill{display:none}
 }
+
+.imgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:0 10px}
