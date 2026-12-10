@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Supplyist · Every order, from the factory to the last sale</title>
-<meta name="description" content="Follow every supplier order from the factory to the last sale, with landed cost, duties, and reorders in one place. Free to use.">
+<title>The Supplyist · Every order, from the factory to your shelf</title>
+<meta name="description" content="Follow every supplier order from the factory to your shelf, with landed cost, duties, and reorders in one place. Free to use.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -14,8 +14,8 @@
 <header><div class="wrap"><img src="icon.svg" alt=""><a class="word" href="./">The Supply<i>ist</i></a><nav><a href="app/?demo=1">Sample</a><a href="app/">Sign in</a></nav></div></header>
 <main>
 <div class="wrap hero">
-  <h1>Every order, from the factory <i>to the last sale</i></h1>
-  <p>The Supplyist follows each supplier order through production, freight, customs, and your stores, so you always know what a unit really cost, where it is, and when to order again.</p>
+  <h1>Every order, from the factory <i>to your shelf</i></h1>
+  <p>The Supplyist follows each supplier order through production, freight, and customs to your shelf, so you always know what a unit really cost, where it is, and when to order again.</p>
   <div class="btns"><a class="btn" href="app/">Start free</a><a class="btn ghost" href="app/?demo=1">Look around with sample data</a></div>
   <div class="free"><b>Free to use.</b> No card and no trial clock.</div>
 </div>
@@ -30,9 +30,28 @@
     <div class="card"><h3>Your supplier, <i>in the loop</i></h3><p>Send your factory a private link. They mark the order ready or shipped and add cartons and tracking, with no sign-in and no prices shown.</p></div>
     <div class="card"><h3>Ship it the <i>smart way</i></h3><p>Compare express, air, and sea for a planned order from your own past quotes, and check whether a 3PL pays off yet.</p></div>
   </div>
+  <section id="pricing"><h2>Simple <i>plans</i></h2><p class="sub">Start free and stay free. Move up when you follow more orders at once or bring in your team.</p>
+    <div class="per" id="per"><button data-per="monthly" class="on">Monthly</button><button data-per="yearly">Yearly</button><span id="perNote" hidden>2 months free</span></div>
+  </section>
+  <div class="grid plans" id="plans"><noscript><div class="card"><p>Plans and prices show in the app. <a href="app/">Start free</a>.</p></div></noscript></div>
   <p class="note">Every duty and freight number is an estimate, so confirm with your customs broker. The Supplyist reads your data and never books freight, files customs entries, or moves money.</p>
 </div>
 </main>
 <footer><div class="wrap">The Supply<i>ist</i> is made by <a href="https://thedevelopist.com">The Developist</a> · <a href="mailto:hello@thesupplyist.app">hello@thesupplyist.app</a> · <a href="privacy/">Privacy</a> · <a href="terms/">Terms</a></div></footer>
+<script type="module">
+// Prices come from app/prices.js, the same numbers the web app's Plan tab uses.
+import { PRICES, PLAN_LINES, price, yearlySavesTwoMonths } from "./app/prices.js";
+const NAMES = { free: "Free", starter: "Starter", growth: "Growth", pro: "<i>Pro</i>" };
+let per = "monthly";
+function draw() {
+  const unit = per === "monthly" ? "a month" : "a year";
+  document.getElementById("plans").innerHTML = ["free", "starter", "growth", "pro"].map((k) => `<div class="card"><h3>${NAMES[k]}</h3>
+    <div class="amt">${k === "free" ? "$0" : price(PRICES[k][per])}<small>${k === "free" ? "always" : unit}</small></div><p>${PLAN_LINES[k]}</p></div>`).join("");
+  document.querySelectorAll("#per button").forEach((b) => b.classList.toggle("on", b.dataset.per === per));
+}
+document.getElementById("per").onclick = (e) => { const b = e.target.closest("[data-per]"); if (b) { per = b.dataset.per; draw(); } };
+document.getElementById("perNote").hidden = !yearlySavesTwoMonths();
+draw();
+</script>
 </body>
 </html>
