@@ -296,8 +296,10 @@ function wireOrders() { if ($("addOrder")) $("addOrder").onclick = () => openNew
 function openNewOrder(bid) {
   const b = bid ? { ...S.purch.find((x) => x.id === bid) } : { supplier: "", order_ref: "", ordered_on: today(), currency: "USD", fx_to_usd: 1, notes: "" };
   const L = bid ? linesOf(bid).map((l) => ({ ...l })) : [{ kind: "product", product_id: "", description: "", qty: "", amount: "" }];
-  if (!bid && W()?.plan === "free" && openCount() >= 2 && !S.demo) {
-    openDrawer(`<div class="evtop"><div><h3>Two open <i>orders</i></h3><div class="evsum">The free plan follows 2 open orders at a time${tip("open")}. Mark one as selling once it arrives, or see the plans.</div></div>${xBtn}</div><div class="btns"><button class="btn" id="toPlans">See plans</button></div>`);
+  const cap = { free: 2, starter: 10 }[W()?.plan ?? "free"];
+  if (!bid && cap && openCount() >= cap && !S.demo) {
+    const st = W()?.plan === "starter";
+    openDrawer(`<div class="evtop"><div><h3>${st ? "Ten" : "Two"} open <i>orders</i></h3><div class="evsum">${st ? "The Starter plan follows 10 open orders at a time" : "The free plan follows 2 open orders at a time"}${tip("open")}. Mark one as selling once it arrives, or ${st ? "move to Growth for unlimited open orders" : "see the plans"}.</div></div>${xBtn}</div><div class="btns"><button class="btn" id="toPlans">See plans</button></div>`);
     $("toPlans").onclick = () => { closeDrawer(); S.view = "settings"; drawShell(); draw(); }; return;
   }
   const kinds = [["product", "Product"], ["freight", "Freight"], ["duty", "Duty"], ["fees", "Fees"], ["sample", "Samples"], ["packaging", "Packaging"], ["other", "Other"]];
