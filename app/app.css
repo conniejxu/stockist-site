@@ -74,6 +74,30 @@ td small{display:block;color:var(--mute)}
 .empty{text-align:center;padding:28px 12px;color:var(--mute)}
 .empty h3{font-size:26px;color:var(--ink);margin-bottom:6px}
 
+/* sub-sections, rows that open for editing, and delete at the bottom of a drawer */
+.seg.sub{margin:2px 0 10px}
+.item.tap{cursor:pointer}
+.item.tap:hover{background:#FBF8F2}
+.item.tap small{display:block;color:var(--mute)}
+.btns.del{margin-top:26px;padding-top:14px;border-top:1px solid var(--line)}
+
+/* guided setup: progress bar and checklist card */
+.prog{height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin-top:8px}
+.prog i{display:block;height:100%;border-radius:2px;background:var(--ink)}
+.chktop{display:flex;align-items:baseline;gap:10px;font-size:14px}
+.chktop span{flex:1;font-size:13px;color:var(--mute)}
+.chktop .link{font-size:13px;color:var(--mute)}
+.chks{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.chkstep{display:flex;align-items:center;gap:8px;padding:6px 12px 6px 7px;border-radius:999px;border:1px solid var(--line);background:#fff;cursor:pointer;font-size:13px}
+.chkstep span{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--soft);font-size:11px;font-weight:600}
+.chkstep.done{background:transparent;color:var(--mute);cursor:default}
+.chkstep.done span{background:#E1EFE8;color:var(--up)}
+.setup{padding:22px}
+.setup h2.sec{margin-top:16px}
+.setup .f{max-width:420px}
+.setup .skip{margin-top:18px;font-size:13px;color:var(--mute)}
+.setup .skip .link{color:var(--mute)}
+
 /* drawer */
 #evBg{position:fixed;inset:0;background:rgba(27,34,56,.32);z-index:20;display:flex;justify-content:flex-end}
 #ev{width:min(560px,100%);height:100%;overflow-y:auto;background:var(--bg);padding:calc(18px + env(safe-area-inset-top)) 20px 40px;box-shadow:-10px 0 40px rgba(0,0,0,.12)}
@@ -126,3 +150,20 @@ td small{display:block;color:var(--mute)}
 .pcard p{font-size:14px;color:var(--mute);flex:1}
 .pcard .btn{margin-top:6px}
 .note.ok{color:var(--up);background:#E1EFE8;border-radius:12px;padding:10px 12px}
+
+/* sales channels: the list on Plan, in the first run, and in the channel drawer */
+.chl{margin-top:8px;border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden}
+.chl.one{margin-top:14px}
+.chrow{display:flex;align-items:flex-start;gap:12px;width:100%;padding:10px 12px;background:none;border:0;border-top:1px solid var(--line);text-align:left;font-size:14px}
+.chrow:first-child{border-top:0}
+button.chrow{cursor:pointer}
+button.chrow:hover{background:#FBF8F2}
+.chb{flex:none;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:10px;background:var(--soft);font:italic 400 19px/1 "Instrument Serif",Georgia,serif}
+.chn{flex:1;min-width:0}
+.chn b{font-weight:600}
+.chn small{display:block;color:var(--mute);font-size:13px}
+.chn small.err{color:var(--down)}
+.chev{flex:none;align-self:center;color:var(--mute);font-size:20px;line-height:1}
+.chs .btns{margin-top:12px}
+.chk1{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px;margin-top:16px}
+.chk1 input{width:auto;margin:0}

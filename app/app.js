@@ -4,13 +4,15 @@ const { createClient } = window.supabase; // local copy, vendor/supabase-2.45.4.
 import { STAGES, MODES, spreadLanded, dutyEstimate, compareShippers, reorder, leadTime, threePL } from "./journey-lib.js";
 import { install } from "./scope-web.js";
 import { installImport } from "./import-web.js";
+import { installChannels } from "./channels-web.js";
+import { shopifyReturn, stripReturn } from "./channels-lib.js";
 // Plan prices: one constant, kept in prices.js so the home page's pricing section reads the same numbers.
 import { PRICES, PLAN_LINES, TRACKING_LIVE, price, yearlySavesTwoMonths } from "./prices.js";
 
 const SB = "https://bkrhwgffmqufqlpgsssj.supabase.co", KEY = "sb_publishable_-LWGYK6tH8J8PkJgu-_YEw_-Fl0L4aG";
 const FN = SB + "/functions/v1/stockist";
 const BILLING_FN = SB + "/functions/v1/supplyist-stripe";
-const VERSION = "1.2";
+const VERSION = "1.3";
 const sb = createClient(SB, KEY, { auth: { persistSession: true, storageKey: "stockist.auth" } });
 
 // ---------- helpers ----------
@@ -29,6 +31,10 @@ const PLAN_NAME = { free: "Free", starter: "Starter", growth: "Growth", pro: "Pr
 
 // ---------- info tips: every other app we name, and every term a new brand may not know ----------
 const TIPS = {
+  channels: ["Sales channels", "Each place you sell. A Shopify store syncs on its own, and you can connect more than one. Live connections for Etsy, Amazon, and Faire are on the way; until then, upload a report whenever you like."],
+  reports: ["Sales reports", "Live connections for Etsy, Amazon, and Faire are on the way; until then, upload a report whenever you like. A newer report replaces the last one for that channel."],
+  count_stock: ["Counting stock", "Turn this on for a channel that holds stock of its own, like Amazon FBA. In stock is the total across the channels you count. Leave it off when the units are already counted in another channel."],
+  alibaba: ["Alibaba orders", "Alibaba doesn't let apps read your orders. Upload the Trade Assurance order PDF, a screenshot of the order page, or paste the order email, and we read it into a draft for you to check."],
   score: ["Supplier score", "Out of 100, from quality checks passed, defect rate, shipping on time, and sample ratings. Blank until there is something to score."],
   profitist: ["The Profitist", "Our money and business dashboard. If you use it, your orders here are the same ones in its Stock journey tab, kept in sync."],
   landed: ["Landed cost", "What one unit really cost by the time it reached you: the factory price plus freight, duties, and fees, spread across the order."],
@@ -59,7 +65,7 @@ document.addEventListener("click", (e) => {
 }, true);
 
 // ---------- state ----------
-const S = { demo: false, user: null, wss: [], ws: null, view: localStorage.getItem("st.view") || "orders", loaded: false, period: "monthly", paid: false,
+const S = { demo: false, user: null, wss: [], ws: null, view: localStorage.getItem("st.view") || "orders", loaded: false, period: "monthly", paid: false, firstRun: 0, imFrom: "settings", last: {},
   prods: [], purch: [], plines: [], j: [], ev: [], links: [], partners: [], quotes: [], hts: [], layers: [], sales: [], members: [], invites: [] };
 const W = () => S.wss.find((w) => w.id === S.ws) ?? null;
 const canEdit = () => S.demo || ["owner", "admin"].includes(W()?.role);
@@ -95,6 +101,9 @@ function planReturn() {
 
 // ---------- boot ----------
 async function boot() {
+  // Coming back from Shopify's sign-in: keep what it said through our own sign-in, and take it off the address.
+  const back = shopifyReturn(location.search);
+  if (back) { sessionStorage.setItem("st.shopify", JSON.stringify(back)); history.replaceState(null, "", location.pathname + stripReturn(location.search) + location.hash); }
   if (new URLSearchParams(location.search).has("demo")) return startDemo();
   const { data: { session } } = await sb.auth.getSession();
   if (!session) { show(localStorage.getItem("st.seen") ? "signin" : "welcome"); localStorage.setItem("st.seen", "1"); return; }
@@ -122,12 +131,21 @@ async function afterSignIn() {
   if (!S.wss.length) { show("newws"); return; }
   S.ws = S.wss.some((w) => w.id === localStorage.getItem("st.ws")) ? localStorage.getItem("st.ws") : (S.wss.find((w) => w.is_home) ?? S.wss[0]).id;
   planReturn();
+  // A brand named a moment ago starts with the three guided steps.
+  if (S.newWs && S.newWs === S.ws) { setupSet({}); S.firstRun = 1; S.frErr = ""; S.view = "orders"; }
+  S.newWs = null;
+  const back = (() => { try { return JSON.parse(sessionStorage.getItem("st.shopify") ?? "null"); } catch { return null; } })();
+  sessionStorage.removeItem("st.shopify");
+  if (back && !S.firstRun) { S.view = "settings"; localStorage.setItem("st.view", "settings"); }
+  if (back?.kind === "connected") { const t = `Connected ${back.shop || "your store"}. Its products, stock, and sales are coming in.`; if (S.firstRun) S.frErr = ""; S.chNote = { text: t }; }
+  if (back?.kind === "error") { if (S.firstRun) S.frErr = back.msg; else S.chNote = { text: back.msg, bad: true }; }
   show("app"); drawShell(); await load(); draw(); whatsNew();
+  if (back?.kind === "claim") CH.openClaim(back.code, back.shop);
 }
 
 $("goSignin").onclick = $("goSignin2").onclick = () => show("signin");
 $("goDemo").onclick = () => startDemo();
-$("demoExit").onclick = () => { S.demo = false; history.replaceState(null, "", location.pathname); show("signin"); };
+$("demoExit").onclick = () => { S.demo = false; S.firstRun = 0; history.replaceState(null, "", location.pathname); show("signin"); };
 $("sendCode").onclick = async () => {
   const em = $("em").value.trim(); if (!em) return;
   $("sendCode").disabled = true; $("siMsg").textContent = "Sending…";
@@ -159,11 +177,47 @@ $("wsMake").onclick = async () => {
   const r = await call({ action: "workspace_create", name: $("wsName").value });
   $("wsMake").disabled = false;
   if (r.error) return $("wsMsg").textContent = r.error;
-  localStorage.setItem("st.ws", r.id); await afterSignIn();
+  localStorage.setItem("st.ws", r.id); S.newWs = r.id; await afterSignIn();
 };
 
 // ---------- shell ----------
-const TABS = [["orders", "Orders"], ["stock", "Stock and reorders"], ["sourcing", "Sourcing"], ["wholesale", "Wholesale"], ["cash", "Cash"], ["products", "Products"], ["duties", "Duties"], ["ship", "Shipping compare"], ["pl", "3PL check"], ["people", "People"], ["import", "Import"], ["settings", "Plan and settings"]];
+// Four tabs, each with its sub-sections. S.view is always the leaf view, so a view saved before the four tabs
+// (stock, sourcing, wholesale, cash, products, duties, ship, pl, people, import, settings) still opens in its new place.
+const TOOLS = [["cash", "Cash ahead"], ["duties", "Duties"], ["ship", "Shipping compare"], ["pl", "3PL check"]];
+const NAV = [
+  ["orders", "Orders", [["orders", "Orders"]]],
+  ["stock", "Stock", [["stock", "Reorders"], ["products", "Products"], ["wholesale", "Sales"]]],
+  ["suppliers", "Suppliers", [["people", "Partners"], ["sourcing", "Quotes and samples"], ["qc", "Quality checks"]]],
+  ["plan", "Plan", [["tools", "Tools"], ["settings", "Plan and settings"]]],
+];
+const VIEWS = ["orders", "stock", "products", "wholesale", "people", "sourcing", "qc", "cash", "duties", "ship", "pl", "settings", "import"];
+const isTool = (v) => TOOLS.some(([k]) => k === v);
+const allowed = (v) => !(isTeam() && TEAM_HIDDEN.includes(v));
+const tools = () => TOOLS.filter(([k]) => allowed(k));
+// The sub-section a view sits under. The four tools share one, and Import sits under wherever it was opened from.
+const IMHOME = { orders: "orders", products: "products" };
+const subOf = (v) => isTool(v) ? "tools" : v === "import" ? (IMHOME[S.imFrom] ?? "settings") : v;
+const tabOf = (v) => (NAV.find(([, , subs]) => subs.some(([k]) => k === subOf(v))) ?? NAV[0])[0];
+const subsOf = (tab) => NAV.find(([k]) => k === tab)[2].filter(([k]) => k === "tools" ? tools().length : allowed(k));
+function go(v) {
+  if (v === "tools") v = isTool(S.last.tools) && allowed(S.last.tools) ? S.last.tools : tools()[0]?.[0] ?? "settings";
+  S.view = v; localStorage.setItem("st.view", v);
+  if (v !== "import") S.last[tabOf(v)] = v;
+  if (isTool(v)) S.last.tools = v;
+  drawShell(); draw();
+}
+function openImport(from, type, only) { S.imFrom = from; IM.start(type, only); go("import"); }
+function subNav() {
+  const subs = subsOf(tabOf(S.view)), cur = subOf(S.view), seg = (id, list, on) => `<div class="seg sub" id="${id}">${list.map(([k, v]) => `<button data-sub="${k}" class="${on === k ? "on" : ""}">${v}</button>`).join("")}</div>`;
+  return (subs.length > 1 && !S.firstRun ? seg("subs", subs, cur) : "") + (isTool(S.view) && tools().length > 1 ? seg("subs2", tools(), S.view) : "")
+    + (S.view === "import" ? `<p class="note" style="margin:0 0 6px"><button class="link" id="imBack">Back to ${S.firstRun ? "setup" : { orders: "Orders", products: "Products" }[S.imFrom] ?? "Plan and settings"}</button></p>` : "");
+}
+function wireNav() {
+  for (const id of ["subs", "subs2"]) if ($(id)) $(id).onclick = (e) => { const b = e.target.closest("[data-sub]"); if (b) go(b.dataset.sub); };
+  if ($("imBack")) $("imBack").onclick = () => { if (S.firstRun) { S.view = "orders"; draw(); return; } go(IMHOME[S.imFrom] ?? "settings"); };
+  if ($("suHide")) $("suHide").onclick = () => { setupSet({ dismissed: true }); draw(); };
+  $("view").querySelectorAll("[data-step]").forEach((el) => el.onclick = () => frStep(+el.dataset.step));
+}
 function drawShell() {
   $("demoBar").classList.toggle("hide", !S.demo);
   $("wsPick").innerHTML = S.wss.map((w) => `<option value="${esc(w.id)}" ${w.id === S.ws ? "selected" : ""}>${esc(w.name)}</option>`).join("") + (S.demo ? "" : `<option value="__new">Add a brand…</option>`);
@@ -174,7 +228,7 @@ function drawShell() {
       if (owned.length && !owned.some((w) => w.plan === "pro")) {
         e.target.value = S.ws;
         openDrawer(`<div class="evtop"><div><h3>All your brands, <i>one plan</i></h3><div class="evsum">Running more than one brand comes with Pro, which covers all your brands. ${esc(W()?.name ?? "Your brand")} is on the ${PLAN_NAME[W()?.plan] ?? "Free"} plan.</div></div>${xBtn}</div><div class="btns"><button class="btn" id="toPro">See Pro</button></div>`);
-        $("toPro").onclick = () => { closeDrawer(); S.view = "settings"; localStorage.setItem("st.view", "settings"); drawShell(); draw(); };
+        $("toPro").onclick = () => { closeDrawer(); go("settings"); };
         return;
       }
       $("wsName").value = ""; show("newws"); return;
@@ -184,9 +238,10 @@ function drawShell() {
   const w = W();
   $("planPill").className = "pill " + (w?.plan === "free" ? "" : "kraft");
   $("planPill").textContent = PLAN_NAME[w?.plan] ?? "Free";
-  if (isTeam() && TEAM_HIDDEN.includes(S.view)) S.view = "orders";
-  $("tabs").innerHTML = TABS.filter(([k]) => !(isTeam() && TEAM_HIDDEN.includes(k))).map(([k, v]) => `<button data-v="${k}" class="${S.view === k ? "on" : ""}">${v}</button>`).join("");
-  $("tabs").onclick = (e) => { const b = e.target.closest("[data-v]"); if (!b) return; S.view = b.dataset.v; localStorage.setItem("st.view", S.view); drawShell(); draw(); };
+  if (!VIEWS.includes(S.view) || !allowed(S.view)) S.view = "orders";
+  const tab = tabOf(S.view);
+  $("tabs").innerHTML = NAV.map(([k, v]) => `<button data-v="${k}" class="${tab === k ? "on" : ""}">${v}</button>`).join("");
+  $("tabs").onclick = (e) => { const b = e.target.closest("[data-v]"); if (!b) return; const t = b.dataset.v, was = S.last[t]; go(was && allowed(was) && tabOf(was) === t ? was : subsOf(t)[0][0]); };
 }
 
 // ---------- data ----------
@@ -260,12 +315,19 @@ function salesPace() {
 
 // ---------- drawer ----------
 const xBtn = `<button class="x" id="evX" aria-label="Close">×</button>`;
+// Delete sits at the bottom of every edit drawer, and always asks first.
+const delBtn = (id, label = "Delete") => `<div class="btns del"><button class="btn ghost danger" id="${id}">${label}</button></div>`;
 function openDrawer(html) { $("ev").innerHTML = html; $("evBg").classList.remove("hide"); document.body.style.overflow = "hidden"; $("ev").scrollTop = 0; $("evX").onclick = closeDrawer; }
 function closeDrawer() { $("evBg").classList.add("hide"); document.body.style.overflow = ""; }
 // Sourcing, payments and cash, QC, receiving, bills, wholesale, and smarter reorders (scope-web.js)
 const X = install({ S, $, esc, usd, int, today, addDays, fmtDay, tip, openDrawer, closeDrawer, xBtn, canEdit, isTeam, W, sb, call, TIPS,
-  live, jOf, linesOf, unitsOf, prodName, partner, salesPace, leadTime, load, draw, drawShell, openPartner });
+  live, jOf, linesOf, unitsOf, prodName, partner, salesPace, leadTime, load, draw, drawShell, openPartner, go, delBtn });
 const IM = installImport({ S, $, esc, today, canEdit, W, sb, call, load, draw });
+// Sales channels: Shopify stores, and Etsy, Amazon, Faire, and the rest from their sales reports (channels-web.js)
+async function switchBrand(id) { S.ws = id; localStorage.setItem("st.ws", id); await refreshMe(); S.view = "settings"; drawShell(); await load(); draw(); }
+const CH = installChannels({ S, $, esc, int, fmtDay, tip, openDrawer, closeDrawer, xBtn, canEdit, W, call, load, draw, switchBrand });
+// "Add an Alibaba order": the order reader on its own, for the order PDF, a screenshot, or the pasted order email.
+function openAlibaba() { S.imFrom = "orders"; IM.start("read", ["read"], { ali: true }); go("import"); }
 $("evBg").onclick = (e) => { if (e.target === $("evBg")) closeDrawer(); };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
 const stagePill = (s) => `<span class="pill ${s === "selling" || s === "at_warehouse" ? "up" : s === "at_port" || s === "in_transit" ? "warn" : ""}">${esc(STAGE[s] ?? s)}</span>`;
@@ -274,14 +336,68 @@ async function save(table, fn) { if (S.demo) return null; const r = await fn(sb.
 // ---------- views ----------
 function draw() {
   const v = $("view");
+  if (S.firstRun === 2 && live().length > (S.frOrders ?? 0)) S.firstRun = 3; // step 2 is done the moment the order is in
+  $("tabs").classList.toggle("hide", !!S.firstRun);
+  if (S.firstRun && S.view !== "import") { v.innerHTML = vFirstRun(); wireFirstRun(); return; }
+  setupSync();
   const views = { orders: vOrders, stock: vStock, products: vProducts, duties: vDuties, ship: vShip, pl: vPL, people: vPeople, settings: vSettings, ...X.views, import: IM.view };
-  v.innerHTML = (views[S.view] ?? vOrders)();
+  v.innerHTML = subNav() + (S.view === "orders" || S.view === "stock" ? setupCard() : "") + (views[S.view] ?? vOrders)();
   v.querySelectorAll("[data-open]").forEach((el) => el.onclick = () => {
     const [k, id] = el.dataset.open.split(":");
-    ({ order: openOrder, hts: openHts, partner: openPartner, product: openProduct })[k]?.(id);
+    ({ order: openOrder, hts: openHts, partner: openPartner, product: openProduct, fquote: openFreight })[k]?.(id);
   });
   ({ orders: wireOrders, ship: wireShip, pl: wirePL, people: wirePeople, settings: wireSettings, products: wireProducts, duties: wireDuties, ...X.wires, import: IM.wire })[S.view]?.();
   if (S.view === "orders") X.wireNeeds();
+  wireNav();
+}
+
+// ---------- guided setup: three steps right after a brand is named, then a slim checklist until done or hidden ----------
+// Kept per brand in localStorage under "st.setup." + the brand's id.
+const SETUP0 = { store: null, stock: false, dismissed: false }, STEPS = ["Add where you sell", "Add your open supplier order", "See your reorder list"];
+function setupGet() {
+  if (S.demo) return S.demoSetup ?? null;
+  try { const x = JSON.parse(localStorage.getItem("st.setup." + S.ws) ?? "null"); return x && typeof x === "object" ? { ...SETUP0, ...x } : null; } catch { return null; }
+}
+function setupSet(patch) { const x = { ...SETUP0, ...setupGet(), ...patch }; if (S.demo) S.demoSetup = x; else localStorage.setItem("st.setup." + S.ws, JSON.stringify(x)); return x; }
+// For owners and admins of any brand but the home brand. Sample mode shows it only when the link asks (&setup=1 or &checklist=1).
+const setupOn = () => canEdit() && !!W() && !W().is_home && (!S.demo || !!S.demoSetup);
+const setupDone = (st) => [CH.list().length > 0 || !!W()?.shopify_shop || st.store === "export", live().length > 0, !!st.stock];
+function setupSync() {
+  const st = setupOn() ? setupGet() : null; if (!st) return;
+  if ((W()?.shopify_shop || CH.list().length) && st.store !== "connected" && st.store !== "export") setupSet({ store: "connected" });
+  if (S.view === "stock" && !st.stock) setupSet({ stock: true }); // step 3: they opened Stock > Reorders after setup started
+}
+function setupCard() {
+  if (!setupOn()) return "";
+  const st = setupGet() ?? setupSet({}), done = setupDone(st), n = done.filter(Boolean).length;
+  if (st.dismissed || n === 3) return "";
+  return `<div class="card chk"><div class="chktop"><b>Finish setting up</b><span>${n} of 3 done</span><button class="link" id="suHide">Hide</button></div><div class="prog"><i style="width:${Math.round(n / 3 * 100)}%"></i></div>
+  <div class="chks">${STEPS.map((t, i) => `<button class="chkstep${done[i] ? " done" : ""}" ${done[i] ? "disabled" : `data-step="${i + 1}"`}><span>${done[i] ? "✓" : i + 1}</span>${t}</button>`).join("")}</div></div>`;
+}
+function frStep(n) { S.firstRun = n; S.frErr = ""; if (n === 2) S.frOrders = live().length; if (S.view === "import") S.view = "orders"; closeDrawer(); draw(); scrollTo(0, 0); }
+// yourstore, https://yourstore.myshopify.com/admin, and Shop.YourBrand.com all end up as a bare, lowercase domain.
+const shopDomain = (v) => { let d = String(v ?? "").trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/[/?#].*$/, ""); if (d && !d.includes(".")) d += ".myshopify.com"; return d; };
+function vFirstRun() {
+  const n = S.firstRun;
+  const body = n === 1 ? CH.firstRun(setupGet())
+    : n === 2 ? `<h2 class="sec">Add your open supplier <i>order</i></h2><p class="sub">Start with one order that is being made or on its way. Type it in, or let us read the proforma invoice (PI) or order PDF your factory sent. Ordered on Alibaba? Add the order PDF, a screenshot, or the order email.</p>
+    <div class="btns"><button class="btn" id="frType">Type it in</button><button class="btn ghost" id="frRead">Read the PI or order PDF</button><button class="btn ghost" id="frAli">Add your first Alibaba order</button>${tip("alibaba")}</div>`
+    : `<h2 class="sec">See your reorder <i>list</i></h2><p class="sub">Your reorder list shows what is in stock, what is on the way, and when to order again.</p>
+    <div class="btns"><button class="btn" id="frDone">See your reorder list</button></div>`;
+  return `<div class="card setup"><div class="chktop"><b>Step ${n} of 3</b><span>${esc(W()?.name ?? "")}</span></div><div class="prog"><i style="width:${Math.round(n / 3 * 100)}%"></i></div>${body}
+  <p class="skip">${[n > 1 ? `<button class="link" id="frBack">Back</button>` : "", n < 3 ? `<button class="link" id="frSkip">Skip for now</button>` : ""].filter(Boolean).join(" · ")}</p></div>`;
+}
+function wireFirstRun() {
+  const st = setupGet() ?? setupSet({});
+  if ($("frNext")) $("frNext").onclick = () => frStep(2);
+  CH.wireFirstRun();
+  if ($("frExport")) $("frExport").onclick = () => { setupSet({ store: "export" }); S.firstRun = 2; S.frErr = ""; S.frOrders = live().length; openImport("products", "products", ["products", "orders"]); };
+  if ($("frType")) $("frType").onclick = () => openNewOrder();
+  if ($("frRead")) $("frRead").onclick = () => openImport("orders", "read", ["orders", "read"]);
+  if ($("frAli")) $("frAli").onclick = openAlibaba;
+  if ($("frDone")) $("frDone").onclick = () => { setupSet({ stock: true }); S.firstRun = 0; go("stock"); };
+  if ($("frBack")) $("frBack").onclick = () => frStep(S.firstRun - 1);
+  if ($("frSkip")) $("frSkip").onclick = () => { if (S.firstRun === 1 && !st.store) setupSet({ store: "skipped" }); frStep(S.firstRun + 1); };
 }
 
 function vOrders() {
@@ -291,7 +407,7 @@ function vOrders() {
   const nextDue = onWay.map((b) => jOf(b.id).eta).filter(Boolean).sort()[0];
   const head = `<h2 class="sec">Your <i>orders</i></h2><p class="sub">Every supplier order, from the factory to your shelf. Tap one to update where it is, its sizes, and its tracking.</p>${X.needsYou()}
   <div class="kpis"><div class="kpi"><b>${int(onWay.length)}</b><span>On the way${tip("open")}</span></div><div class="kpi"><b>${int(units)}</b><span>Units on the way</span></div>${canEdit() ? `<div class="kpi"><b>${usd(value)}</b><span>Landed value${tip("landed")}</span></div>` : ""}<div class="kpi"><b>${nextDue ? fmtDay(nextDue) : "None"}</b><span>Next arrival</span></div></div>
-  ${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addOrder">Add a supplier order</button></div>` : ""}`;
+  ${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addOrder">Add a supplier order</button><button class="btn ghost" id="impOrders">Import orders</button><button class="btn ghost" id="aliOrder">Add an Alibaba order</button>${tip("alibaba")}</div>` : ""}`;
   if (!L.length) return head + `<div class="card empty"><h3>No orders <i>yet</i></h3>Add your first supplier order with what you bought and what you paid. Freight and duties can come later.</div>`;
   const order = ["at_port", "in_transit", "ready", "production", "at_warehouse", "selling", "sold_out"];
   const rows = [...L].sort((a, b) => order.indexOf(jOf(a.id).stage) - order.indexOf(jOf(b.id).stage) || String(b.ordered_on).localeCompare(String(a.ordered_on)));
@@ -301,7 +417,51 @@ function vOrders() {
     return `<tr data-open="order:${esc(b.id)}"><td>${esc(b.supplier || "Supplier")}<small>${fmtDay(b.ordered_on)}${b.order_ref ? " · " + esc(b.order_ref) : ""}</small></td><td>${stagePill(j.stage)}</td><td class="num" data-l="Units">${int(u)}</td>${canEdit() ? `<td class="num" data-l="Per unit">${u ? usd(tot / u, 2) : "–"}${j.landed_final ? "" : `<small>Estimate</small>`}</td>` : ""}<td><small style="color:var(--ink)">${esc(next)}</small></td></tr>`;
   }).join("")}</table></div>`;
 }
-function wireOrders() { if ($("addOrder")) $("addOrder").onclick = () => openNewOrder(); }
+function wireOrders() {
+  if ($("addOrder")) $("addOrder").onclick = () => openNewOrder();
+  if ($("impOrders")) $("impOrders").onclick = () => openImport("orders", "orders", ["orders", "read"]);
+  if ($("aliOrder")) $("aliOrder").onclick = openAlibaba;
+}
+
+// ---------- order lines ----------
+const LKINDS = [["product", "Product"], ["freight", "Freight"], ["duty", "Duty"], ["fees", "Fees"], ["sample", "Samples"], ["packaging", "Packaging"], ["other", "Other"]], LKIND = Object.fromEntries(LKINDS);
+const lineProdOpts = (sel) => `<option value="">Pick a product</option>` + S.prods.map((p) => `<option value="${esc(p.id)}" ${p.id === sel ? "selected" : ""}>${esc(p.product_title + (p.variant_title ? " · " + p.variant_title : ""))}</option>`).join("");
+const lineName = (l) => l.kind === "product" ? (prodName(l.product_id) || l.description || "Product") : (l.description || LKIND[l.kind] || "Line");
+const lineMoney = (n, cy) => cy && cy !== "USD" ? esc(cy) + " " + (Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : usd(n, 2);
+// What a line saves as. A carton volume (cbm) on the line is kept whenever lines are written again.
+const lineRow = (l, bid) => ({ purchase_id: bid, kind: l.kind, product_id: l.kind === "product" ? (l.product_id || null) : null, description: l.kind === "product" ? (prodName(l.product_id) || l.description || "") : (l.description ?? ""), qty: Number(l.qty) || 0, amount: Number(l.amount) || 0, ...(l.cbm != null && l.cbm !== "" ? { cbm: Number(l.cbm) } : {}) });
+// One line added, changed, or deleted (row null). By its id when the loaded line has one; otherwise the order's lines are written again.
+async function saveLine(bid, i, row) {
+  const all = linesOf(bid), old = i == null ? null : all[i], T = "profitist_purchase_lines";
+  if (S.demo) { S.plines = !old ? [...S.plines, { ...row, id: "l" + Date.now() }] : row ? S.plines.map((x) => x === old ? { ...old, ...row } : x) : S.plines.filter((x) => x !== old); return null; }
+  let r;
+  if (!old) r = await sb.from(T).insert(row);
+  else if (old.id) r = row ? await sb.from(T).update(row).eq("id", old.id) : await sb.from(T).delete().eq("id", old.id);
+  else {
+    const next = all.flatMap((x, k) => k !== i ? [lineRow(x, bid)] : row ? [row] : []);
+    r = await sb.from(T).delete().eq("purchase_id", bid);
+    if (!r.error && next.length) r = await sb.from(T).insert(next);
+  }
+  return r.error ? r.error.message : null;
+}
+function openLine(bid, i) {
+  const b = S.purch.find((x) => x.id === bid); if (!b || !canEdit()) return;
+  const l = i == null ? { kind: "product", product_id: "", description: "", qty: "", amount: "" } : { ...linesOf(bid)[i] };
+  const keep = () => { for (const [id, k] of [["lnP", "product_id"], ["lnD", "description"], ["lnQ", "qty"], ["lnA", "amount"]]) if ($(id)) l[k] = $(id).value; };
+  const drawIt = () => {
+    openDrawer(`<div class="evtop"><div><h3>${i == null ? "Add a <i>line</i>" : "Edit a <i>line</i>"}</h3><div class="evsum">${esc(b.supplier || "Supplier order")}${b.order_ref ? " · " + esc(b.order_ref) : ""}</div></div>${xBtn}</div>
+    <div class="row2"><label class="f">Kind<select id="lnK">${LKINDS.map(([k, v]) => `<option value="${k}" ${l.kind === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>${l.kind === "product" ? `<label class="f">Product<select id="lnP">${lineProdOpts(l.product_id)}</select></label>` : `<label class="f">What it was for<input id="lnD" value="${esc(l.description ?? "")}"></label>`}</div>
+    ${l.kind === "product" && !l.product_id && l.description ? `<p class="note">On the order as "${esc(l.description)}". Pick a product to link it, or leave it as it is.</p>` : ""}
+    <div class="row2"><label class="f">Units<input id="lnQ" type="number" min="0" value="${l.qty ?? ""}"></label><label class="f">Line total (${esc(b.currency || "USD")})<input id="lnA" type="number" min="0" step="0.01" value="${l.amount ?? ""}"></label></div>
+    <div class="btns"><button class="btn" id="lnSave">Save</button><button class="btn ghost" id="lnBack">Back to the order</button></div><div class="msg" id="lnMsg"></div>${i == null ? "" : delBtn("lnDel")}`);
+    $("lnK").onchange = () => { keep(); l.kind = $("lnK").value; drawIt(); };
+    $("lnBack").onclick = () => openOrder(bid);
+    const done = async (row) => { const err = await saveLine(bid, i, row); if (err) return $("lnMsg").textContent = err; await load(); draw(); openOrder(bid); };
+    $("lnSave").onclick = () => { keep(); const row = lineRow(l, bid); if (!(row.qty > 0 || row.amount > 0)) return $("lnMsg").textContent = "Add units or a line total."; done(row); };
+    if ($("lnDel")) $("lnDel").onclick = () => { if (confirm("Delete this line? This can't be undone.")) done(null); };
+  };
+  drawIt();
+}
 
 function openNewOrder(bid) {
   const b = bid ? { ...S.purch.find((x) => x.id === bid) } : { supplier: "", order_ref: "", ordered_on: today(), currency: "USD", fx_to_usd: 1, notes: "" };
@@ -310,17 +470,15 @@ function openNewOrder(bid) {
   if (!bid && cap && openCount() >= cap && !S.demo) {
     const st = W()?.plan === "starter";
     openDrawer(`<div class="evtop"><div><h3>${st ? "Ten" : "Two"} open <i>orders</i></h3><div class="evsum">${st ? "The Starter plan follows 10 open orders at a time" : "The free plan follows 2 open orders at a time"}${tip("open")}. Mark one as selling once it arrives, or ${st ? "move to Growth for unlimited open orders" : "see the plans"}.</div></div>${xBtn}</div><div class="btns"><button class="btn" id="toPlans">See plans</button></div>`);
-    $("toPlans").onclick = () => { closeDrawer(); S.view = "settings"; drawShell(); draw(); }; return;
+    $("toPlans").onclick = () => { closeDrawer(); go("settings"); }; return;
   }
-  const kinds = [["product", "Product"], ["freight", "Freight"], ["duty", "Duty"], ["fees", "Fees"], ["sample", "Samples"], ["packaging", "Packaging"], ["other", "Other"]];
-  const prodOpts = (sel) => `<option value="">Pick a product</option>` + S.prods.map((p) => `<option value="${esc(p.id)}" ${p.id === sel ? "selected" : ""}>${esc(p.product_title + (p.variant_title ? " · " + p.variant_title : ""))}</option>`).join("");
   const drawIt = () => {
-    openDrawer(`<div class="evtop"><div><h3>${bid ? "Order <i>costs</i>" : "New supplier <i>order</i>"}</h3><div class="evsum">What you bought and what you paid. Add freight, duty, and fee bills as they arrive.</div></div>${xBtn}</div>
+    openDrawer(`<div class="evtop"><div><h3>${bid ? "Edit <i>order</i>" : "New supplier <i>order</i>"}</h3><div class="evsum">What you bought and what you paid. Add freight, duty, and fee bills as they arrive.</div></div>${xBtn}</div>
     <div class="row2"><label class="f">Factory or seller<input id="oSup" value="${esc(b.supplier)}"></label><label class="f">Order number<input id="oRef" value="${esc(b.order_ref)}"></label></div>
     <div class="row2"><label class="f">Ordered<input id="oDay" type="date" value="${b.ordered_on ?? ""}"></label><label class="f">Currency and rate to USD<span style="display:flex;gap:6px"><input id="oCur" value="${esc(b.currency)}" maxlength="3" style="max-width:80px"><input id="oFx" type="number" step="0.0001" min="0" value="${b.fx_to_usd}"></span></label></div>
-    <h4>Lines</h4>${L.map((l, i) => `<div class="item" data-li="${i}"><div class="row2" style="margin-top:0"><select data-f="kind">${kinds.map(([k, v]) => `<option value="${k}" ${l.kind === k ? "selected" : ""}>${v}</option>`).join("")}</select>${l.kind === "product" ? `<select data-f="product_id">${prodOpts(l.product_id)}</select>` : `<input data-f="description" placeholder="What it was for" value="${esc(l.description)}">`}</div><div class="row2"><label class="f">Units<input data-f="qty" type="number" min="0" value="${l.qty}"></label><label class="f">Line total (${esc(b.currency)})<input data-f="amount" type="number" min="0" step="0.01" value="${l.amount}"></label></div><button class="link" data-del="${i}" style="font-size:13px;margin-top:6px">Remove line</button></div>`).join("")}
+    <h4>Lines</h4>${L.map((l, i) => `<div class="item" data-li="${i}"><div class="row2" style="margin-top:0"><select data-f="kind">${LKINDS.map(([k, v]) => `<option value="${k}" ${l.kind === k ? "selected" : ""}>${v}</option>`).join("")}</select>${l.kind === "product" ? `<select data-f="product_id">${lineProdOpts(l.product_id)}</select>` : `<input data-f="description" placeholder="What it was for" value="${esc(l.description)}">`}</div><div class="row2"><label class="f">Units<input data-f="qty" type="number" min="0" value="${l.qty}"></label><label class="f">Line total (${esc(b.currency)})<input data-f="amount" type="number" min="0" step="0.01" value="${l.amount}"></label></div><button class="link" data-del="${i}" style="font-size:13px;margin-top:6px">Remove line</button></div>`).join("")}
     <div class="btns"><button class="btn ghost" id="oAdd">Add a line</button>${S.prods.length ? "" : `<button class="btn ghost" id="oNewP">Add a product first</button>`}</div>
-    <div class="btns"><button class="btn" id="oSave">Save</button>${bid ? `<button class="btn ghost" id="oCancel">Mark canceled</button>` : ""}</div><div class="msg" id="oMsg"></div>`);
+    <div class="btns"><button class="btn" id="oSave">Save</button></div><div class="msg" id="oMsg"></div>${bid ? delBtn("oDel", "Delete order") : ""}`);
     $("oAdd").onclick = () => { keep(); L.push({ kind: "freight", description: "", qty: 0, amount: "" }); drawIt(); };
     if ($("oNewP")) $("oNewP").onclick = () => openProduct();
     $("ev").querySelectorAll("[data-del]").forEach((x) => x.onclick = () => { keep(); L.splice(+x.dataset.del, 1); drawIt(); });
@@ -329,16 +487,23 @@ function openNewOrder(bid) {
       keep();
       const row = { supplier: $("oSup").value.trim(), order_ref: $("oRef").value.trim(), ordered_on: $("oDay").value || null, currency: ($("oCur").value.trim() || "USD").toUpperCase(), fx_to_usd: Number($("oFx").value) || 1, workspace_id: S.ws, platform: "manual" };
       if (W()?.is_home) row.entity_id = b.entity_id ?? "fur_elise";
-      const lines = L.filter((l) => Number(l.amount) > 0 || Number(l.qty) > 0).map((l) => ({ kind: l.kind, product_id: l.kind === "product" ? (l.product_id || null) : null, description: l.kind === "product" ? prodName(l.product_id) : l.description, qty: Number(l.qty) || 0, amount: Number(l.amount) || 0 }));
+      const lines = L.filter((l) => Number(l.amount) > 0 || Number(l.qty) > 0).map((l) => { const { purchase_id, ...x } = lineRow(l); return x; });
       if (!row.supplier) return $("oMsg").textContent = "Add the factory or seller.";
-      if (S.demo) { $("oMsg").textContent = "In sample mode nothing is saved."; return; }
+      // Sample mode: the change shows on screen and is gone on reload.
+      if (S.demo) {
+        const did = bid ?? "b" + Date.now();
+        S.purch = bid ? S.purch.map((x) => x.id === bid ? { ...x, ...row } : x) : [{ ...row, id: did, status: "ordered" }, ...S.purch];
+        S.plines = [...S.plines.filter((l) => l.purchase_id !== did), ...lines.map((l, k) => ({ ...l, purchase_id: did, id: "l" + Date.now() + "-" + k }))];
+        draw(); openOrder(did); return;
+      }
       let id = bid;
       if (bid) { const { workspace_id, platform, ...upd } = row; const r = await sb.from("profitist_purchases").update(upd).eq("id", bid); if (r.error) return $("oMsg").textContent = r.error.message; await sb.from("profitist_purchase_lines").delete().eq("purchase_id", bid); }
       else { const r = await sb.from("profitist_purchases").insert(row).select("id").single(); if (r.error) return $("oMsg").textContent = r.error.message; id = r.data.id; await sb.from("profitist_journey").insert({ purchase_id: id }); }
       if (lines.length) { const r = await sb.from("profitist_purchase_lines").insert(lines.map((l) => ({ ...l, purchase_id: id }))); if (r.error) return $("oMsg").textContent = r.error.message; }
       await load(); draw(); openOrder(id);
     };
-    if ($("oCancel")) $("oCancel").onclick = async () => { if (!confirm("Mark this order canceled? It stays in your history.")) return; const err = await save("profitist_purchases", (t) => t.update({ status: "canceled" }).eq("id", bid)); if (err) return $("oMsg").textContent = err; await load(); draw(); closeDrawer(); };
+    // Deleting keeps the row as canceled, which takes the order, its lines, payments, and checks out of every list and total.
+    if ($("oDel")) $("oDel").onclick = async () => { if (!confirm("Delete this order? Its lines, payments, and checks go with it. This can't be undone.")) return; const err = await save("profitist_purchases", (t) => t.update({ status: "canceled" }).eq("id", bid)); if (err) return $("oMsg").textContent = err; if (S.demo) S.purch = S.purch.map((x) => x.id === bid ? { ...x, status: "canceled" } : x); await load(); draw(); closeDrawer(); };
   };
   const keep = () => $("ev").querySelectorAll("[data-li]").forEach((el) => { const l = L[+el.dataset.li]; el.querySelectorAll("[data-f]").forEach((f) => l[f.dataset.f] = f.value); });
   drawIt();
@@ -353,6 +518,8 @@ function openOrder(bid) {
   const opt = (kinds, sel) => `<option value="">Not set</option>` + S.partners.filter((p) => kinds.includes(p.kind)).map((p) => `<option value="${esc(p.id)}" ${p.id === sel ? "selected" : ""}>${esc(p.name)}</option>`).join("");
   const ed = canEdit(), team = isTeam();
   openDrawer(`<div class="evtop"><div><h3>${esc(b.supplier || "Supplier order")}</h3><div class="evsum">${b.ordered_on ? "Ordered " + fmtDay(b.ordered_on) : ""}${b.order_ref ? " · " + esc(b.order_ref) : ""} · ${int(unitsOf(bid))} units</div></div>${xBtn}</div>
+  <h4>What's in it</h4>${pl.length ? pl.map((l, i) => `<div class="item${ed ? " tap" : ""}"${ed ? ` data-line="${i}"` : ""}><b>${esc(lineName(l))}</b> <small>${esc(LKIND[l.kind] ?? l.kind)}${Number(l.qty) ? " · " + int(l.qty) + " units" : ""}${team ? "" : " · " + lineMoney(l.amount, b.currency)}</small></div>`).join("") : `<div class="item">Nothing on this order yet.</div>`}
+  ${ed ? `<div class="btns" style="margin-top:8px"><button class="btn ghost" id="jAddLine">Add a line</button></div>` : ""}
   <h4>Where it is</h4><div class="seg" id="jSt">${STAGES.map(([k, v]) => `<button data-s="${k}" class="${j.stage === k ? "on" : ""}">${v}</button>`).join("")}</div>
   ${j.last_event ? `<div class="item">${esc(j.last_event)}${j.last_free_day ? ` · last free day ${fmtDay(j.last_free_day)}${tip("lfd")}` : ""}</div>` : ""}
   <div class="row2"><label class="f">Shipping${tip("lcl")}<select id="jMode"><option value="">Not set</option>${Object.entries(MODES).map(([k, v]) => `<option value="${k}" ${j.ship_mode === k ? "selected" : ""}>${v}</option>`).join("")}</select></label><label class="f">Spread extra costs by<select id="jSpread">${[["value", "Value"], ["units", "Units"], ["volume", "Volume (needs carton sizes)"]].map(([k, v]) => `<option value="${k}" ${j.spread === k ? "selected" : ""}>${v}</option>`).join("")}</select></label></div>
@@ -364,16 +531,18 @@ function openOrder(bid) {
   <label class="f">Notes<input id="jNotes" value="${esc(j.notes ?? "")}"></label>
   ${team ? `<label class="f">Add an update<input id="jUpd" maxlength="300" placeholder="For example: cartons packed, or booked on a ship"></label>` : ""}
   ${ed ? `<label class="f" style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="jFinal" ${j.landed_final ? "checked" : ""} style="width:auto">All freight, duty, and fee bills are in, so landed cost is final</label>` : ""}
-  <div class="btns"><button class="btn" id="jSave">${team ? "Add update" : "Save"}</button>${ed ? `<button class="btn ghost" id="jLink">Copy supplier link</button>` : ""}${TRACKING_LIVE ? `<button class="btn ghost" id="jTrack">Track container</button>` : ""}${ed ? `<button class="btn ghost" id="jCosts">Edit costs</button>` : ""}</div><div class="msg" id="jMsg"></div>
+  <div class="btns"><button class="btn" id="jSave">${team ? "Add update" : "Save"}</button>${ed ? `<button class="btn ghost" id="jLink">Copy supplier link</button>` : ""}${TRACKING_LIVE ? `<button class="btn ghost" id="jTrack">Track container</button>` : ""}${ed ? `<button class="btn ghost" id="jCosts">Edit order</button>` : ""}</div><div class="msg" id="jMsg"></div>
   ${X.orderSummary(bid)}${X.orderBtns(bid)}
-  ${ed ? `<h4>Landed cost per unit${tip("landed")}</h4>${Lc.length ? `<div class="tw"><table><tr><th>Product</th><th class="num">Units</th><th class="num">Per unit</th><th class="num">Total</th></tr>${Lc.map((x) => `<tr><td>${esc(prodName(x.product_id) || x.description || "Product")}</td><td class="num">${int(x.qty)}</td><td class="num">${usd(x.unit_cost, 2)}</td><td class="num">${usd(x.total, 2)}</td></tr>`).join("")}</table></div>` : `<div class="item">Add product lines with Edit costs to see landed cost.</div>`}
-  <div class="item">Freight ${usd(extra("freight"), 2)} · Duties ${usd(extra("duty"), 2)} · Fees ${usd(extra("fees"), 2)}<small>${dEst ? `Duty estimate from your HTS codes${tip("hts")}: ${usd(dEst.total, 2)} (duty ${usd(dEst.duty, 2)}, processing fee ${usd(dEst.mpf, 2)}${dEst.hmf ? `, harbor fee ${usd(dEst.hmf, 2)}` : ""}). It's an estimate, so confirm with your broker.` : "Set HTS codes under Duties to see a duty estimate."}</small></div>` : ""}
+  ${ed ? `<h4>Landed cost per unit${tip("landed")}</h4>${Lc.length ? `<div class="tw"><table><tr><th>Product</th><th class="num">Units</th><th class="num">Per unit</th><th class="num">Total</th></tr>${Lc.map((x) => `<tr><td>${esc(prodName(x.product_id) || x.description || "Product")}</td><td class="num">${int(x.qty)}</td><td class="num">${usd(x.unit_cost, 2)}</td><td class="num">${usd(x.total, 2)}</td></tr>`).join("")}</table></div>` : `<div class="item">Add product lines with Edit order to see landed cost.</div>`}
+  <div class="item">Freight ${usd(extra("freight"), 2)} · Duties ${usd(extra("duty"), 2)} · Fees ${usd(extra("fees"), 2)}<small>${dEst ? `Duty estimate from your HTS codes${tip("hts")}: ${usd(dEst.total, 2)} (duty ${usd(dEst.duty, 2)}, processing fee ${usd(dEst.mpf, 2)}${dEst.hmf ? `, harbor fee ${usd(dEst.hmf, 2)}` : ""}). It's an estimate, so confirm with your broker.` : "Set HTS codes under Plan, in Tools, to see a duty estimate."}</small></div>` : ""}
   ${ev.length ? `<h4>History</h4>${ev.map((e) => `<div class="item">${esc(e.note || STAGE[e.stage] || "")}<small>${fmtDay(String(e.at).slice(0, 10))} · ${e.source === "supplier" ? "From the supplier" : e.source === "tracking" ? "From tracking" : "Your team"}</small></div>`).join("")}` : ""}`);
   X.wireOrderExtras();
   // Team members add updates to the history. Only owners and admins change the order's details.
   if (team) for (const id of ["jMode", "jSpread", "jFac", "jFwd", "jReady", "jShip", "jEta", "jArr", "jCt", "jCbm", "jKg", "jBl", "jCn", "jScac", "jTrk", "jNotes"]) $(id).disabled = true;
   $("jSt").onclick = (e) => { const x = e.target.closest("[data-s]"); if (!x) return; j.stage = x.dataset.s; $("jSt").querySelectorAll("[data-s]").forEach((y) => y.classList.toggle("on", y === x)); };
   if ($("jCosts")) $("jCosts").onclick = () => openNewOrder(bid);
+  if ($("jAddLine")) $("jAddLine").onclick = () => openLine(bid);
+  $("ev").querySelectorAll("[data-line]").forEach((el) => el.onclick = () => openLine(bid, +el.dataset.line));
   $("jSave").onclick = async () => {
     if (team) {
       const note = $("jUpd").value.trim(), moved = j.stage !== jOf(bid).stage;
@@ -422,7 +591,7 @@ function vStock() {
     const st = jOf(b.id).stage; if (!OPEN.includes(st)) continue;
     for (const l of linesOf(b.id)) if (l.kind === "product" && l.product_id) { const m = st === "production" || st === "ready" ? making : way; m.set(l.product_id, (m.get(l.product_id) ?? 0) + Number(l.qty || 0)); }
   }
-  const rows = S.prods.filter((p) => p.status !== "ARCHIVED").map((p) => {
+  const rows = S.prods.filter((p) => String(p.status).toUpperCase() !== "ARCHIVED").map((p) => {
     const k = String(p.shopify_variant_id).startsWith("manual:") ? "" : p.shopify_variant_id, d = k ? P.daily(k) : 0, oh = Number(p.on_hand) || 0;
     return { p, d, oh, make: making.get(p.id) ?? 0, way: way.get(p.id) ?? 0, ch: P.channels(k), r: reorder({ onHand: oh, inbound: (making.get(p.id) ?? 0) + (way.get(p.id) ?? 0), dailySales: d, leadDays: lead }) };
   }).filter((x) => x.d > 0 || x.make || x.way || x.oh);
@@ -438,11 +607,14 @@ function vStock() {
 }
 
 function vProducts() {
-  const head = `<h2 class="sec">Your <i>products</i></h2><p class="sub">${W()?.is_home ? `These come from your stores through The Profitist${tip("profitist")}.` : "Add the products you order from suppliers. Then set each one's on-hand count and monthly pace under Stock and reorders."}</p>${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addProd">Add a product</button></div>` : ""}`;
+  const head = `<h2 class="sec">Your <i>products</i></h2><p class="sub">${W()?.is_home ? `These come from your stores through The Profitist${tip("profitist")}.` : "Add the products you order from suppliers. Then set each one's on-hand count and monthly pace in Reorders."}</p>${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addProd">Add a product</button><button class="btn ghost" id="impProds">Import products</button></div>` : ""}`;
   if (!S.prods.length) return head + `<div class="card empty"><h3>No products <i>yet</i></h3>Add one, then use it on a supplier order.</div>`;
   return head + `<div class="card tw"><table><tr><th>Product</th><th>SKU</th>${isTeam() ? "" : `<th class="num">Price</th>`}<th class="num">In stock</th>${isTeam() ? "" : `<th>HTS code${tip("hts")}</th>`}</tr>${S.prods.slice(0, 400).map((p) => `<tr data-open="product:${esc(p.id)}"><td>${esc(p.product_title)}<small>${esc(p.variant_title || "")}</small></td><td>${esc(p.sku || "")}</td>${isTeam() ? "" : `<td class="num">${p.price != null ? usd(p.price, 2) : ""}</td>`}<td class="num">${((v) => v != null ? int(v) : "")(X.usesTyped(p) ? X.typedOnHand(p.id) : p.on_hand)}</td>${isTeam() ? "" : `<td>${esc(htsOf(p.id)?.hts_code ?? "")}</td>`}</tr>`).join("")}</table></div>`;
 }
-function wireProducts() { if ($("addProd")) $("addProd").onclick = () => openProduct(); }
+function wireProducts() {
+  if ($("addProd")) $("addProd").onclick = () => openProduct();
+  if ($("impProds")) $("impProds").onclick = () => openImport("products", "products", ["products"]);
+}
 function openProduct(id) {
   const p = id ? S.prods.find((x) => x.id === id) : { product_title: "", variant_title: "", sku: "", price: "" };
   const manual = !id || String(p.shopify_variant_id).startsWith("manual:");
@@ -461,7 +633,7 @@ function openProduct(id) {
 }
 
 function vDuties() {
-  const used = new Set(S.plines.filter((l) => l.kind === "product" && l.product_id).map((l) => l.product_id));
+  const on = new Set(live().map((b) => b.id)), used = new Set(S.plines.filter((l) => l.kind === "product" && l.product_id && on.has(l.purchase_id)).map((l) => l.product_id));
   const prods = S.prods.filter((p) => used.has(p.id) || htsOf(p.id));
   const layerTxt = S.layers.length ? S.layers.map((l) => `${esc(l.label)} ${pct(l.rate)}`).join(", ") : "none yet";
   return `<h2 class="sec">Duties, <i>explained</i></h2><p class="sub">Duty on goods from China stacks in layers${tip("layers")}: the base rate for the product's HTS code${tip("hts")}, extra layers that change with trade news, any Section 301${tip("s301")} list, plus a customs processing fee and a harbor fee on sea shipments. Every number is an estimate, so confirm codes and rates with your customs broker.</p>
@@ -526,17 +698,16 @@ function vShip() {
   return `<h2 class="sec">Shipping <i>compare</i></h2><p class="sub">Compare express, air, and sea for a planned order${tip("lcl")}${tip("fcl")}. Costs come from your own past quotes and bills, scaled to this order's size. Cash cost counts the money tied up while goods travel, at about 1% a month.</p>
   <div class="card"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px">${[["units", "Units"], ["value", "Goods value ($)"], ["cbm", "Volume (m³)"], ["weight_kg", "Weight (kg)"]].map(([k, v]) => `<label class="f" style="margin:0">${v}<input data-sh="${k}" type="number" min="0" value="${SHIPIN[k] ?? ""}"></label>`).join("")}</div><div id="shOut"></div></div>
   <div class="card"><b>Your quotes and bills</b>
-  ${S.quotes.length ? `<div class="tw"><table><tr><th>Date</th><th>Mode</th><th class="num">Total</th><th>Size</th><th class="num">Days</th><th></th></tr>${S.quotes.map((q) => `<tr><td>${fmtDay(q.quoted_on)}</td><td>${esc(MODES[q.mode])}</td><td class="num">${usd(q.total)}</td><td>${q.cbm ? q.cbm + " m³" : ""}${q.cbm && q.weight_kg ? ", " : ""}${q.weight_kg ? q.weight_kg + " kg" : ""}</td><td class="num">${q.days ?? ""}</td><td>${canEdit() ? `<button class="x" style="font-size:18px" data-qdel="${esc(q.id)}" aria-label="Remove">×</button>` : ""}</td></tr>`).join("")}</table></div>` : `<p class="note">No quotes yet. Add the ones you have, even old ones. Each one makes the compare sharper.</p>`}
+  ${S.quotes.length ? `<div class="tw"><table><tr><th>Date</th><th>Mode</th><th class="num">Total</th><th>Size</th><th class="num">Days</th></tr>${S.quotes.map((q) => `<tr data-open="fquote:${esc(q.id)}"><td>${fmtDay(q.quoted_on)}</td><td>${esc(MODES[q.mode])}</td><td class="num">${usd(q.total)}</td><td>${q.cbm ? q.cbm + " m³" : ""}${q.cbm && q.weight_kg ? ", " : ""}${q.weight_kg ? q.weight_kg + " kg" : ""}</td><td class="num">${q.days ?? ""}</td></tr>`).join("")}</table></div>${canEdit() ? `<p class="note">Tap a quote to change or delete it.</p>` : ""}` : `<p class="note">No quotes yet. Add the ones you have, even old ones. Each one makes the compare sharper.</p>`}
   ${canEdit() ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px;align-items:end;margin-top:10px"><select id="qMode">${Object.entries(MODES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><input id="qTot" type="number" min="0" placeholder="Total $"><input id="qCbm" type="number" min="0" step="0.01" placeholder="m³"><input id="qKg" type="number" min="0" placeholder="kg"><input id="qDays" type="number" min="0" placeholder="Days"><button class="btn ghost" id="qAdd">Add</button></div>` : ""}</div>`;
 }
 function wireShip() {
-  if (!hasGrowth()) { if ($("shPlans")) $("shPlans").onclick = () => { S.view = "settings"; localStorage.setItem("st.view", "settings"); drawShell(); draw(); }; return; }
+  if (!hasGrowth()) { if ($("shPlans")) $("shPlans").onclick = () => go("settings"); return; }
   const out = () => {
     const rows = compareShippers(S.quotes, { units: Number(SHIPIN.units) || 0, value: Number(SHIPIN.value) || 0, cbm: Number(SHIPIN.cbm) || 0, weight_kg: Number(SHIPIN.weight_kg) || 0 });
     $("shOut").innerHTML = rows.length ? `<div class="tw" style="margin-top:12px"><table><tr><th>Option</th><th class="num">Freight</th><th class="num">Days</th><th class="num">Cash cost</th><th class="num">Total</th><th class="num">Per unit</th></tr>${rows.map((r, i) => `<tr><td>${esc(MODES[r.mode])}${i === 0 ? ` <span class="pill up">Cheapest</span>` : ""}</td><td class="num">${usd(r.freight)}</td><td class="num">${r.days}</td><td class="num">${usd(r.cash)}</td><td class="num"><b>${usd(r.total)}</b></td><td class="num">${r.per_unit == null ? "–" : usd(r.per_unit, 2)}</td></tr>`).join("")}</table></div>` : `<p class="note">Add a quote below to compare.</p>`;
   };
   $("view").querySelectorAll("[data-sh]").forEach((el) => el.oninput = () => { SHIPIN[el.dataset.sh] = Number(el.value) || 0; localStorage.setItem("st.ship", JSON.stringify(SHIPIN)); out(); });
-  $("view").querySelectorAll("[data-qdel]").forEach((el) => el.onclick = async () => { const err = await save("profitist_freight_quotes", (t) => t.delete().eq("id", el.dataset.qdel)); if (err) return alert(err); S.quotes = S.quotes.filter((q) => q.id !== el.dataset.qdel); draw(); });
   if ($("qAdd")) $("qAdd").onclick = async () => {
     const n = (id) => $(id).value === "" ? null : Number($(id).value);
     const row = { mode: $("qMode").value, total: n("qTot"), cbm: n("qCbm"), weight_kg: n("qKg"), days: n("qDays"), quoted_on: today(), workspace_id: S.ws };
@@ -546,6 +717,28 @@ function wireShip() {
     S.quotes.unshift({ ...row, id }); draw();
   };
   out();
+}
+
+function openFreight(id) {
+  const q = S.quotes.find((x) => x.id === id); if (!q) return;
+  const ed = canEdit(), num = (k, ph, step) => `<input id="${k}" type="number" min="0" ${step ? `step="${step}"` : ""} placeholder="${ph}" value="${{ fqT: q.total, fqC: q.cbm, fqK: q.weight_kg, fqD: q.days }[k] ?? ""}">`;
+  openDrawer(`<div class="evtop"><div><h3>Freight <i>quote</i></h3><div class="evsum">A quote or bill for shipping. Shipping compare scales it to the order you're planning.</div></div>${xBtn}</div>
+  <div class="row2"><label class="f">Mode<select id="fqM">${Object.entries(MODES).map(([k, v]) => `<option value="${k}" ${q.mode === k ? "selected" : ""}>${v}</option>`).join("")}</select></label><label class="f">Total ($)${num("fqT", "Total $", "0.01")}</label></div>
+  <div class="row2"><label class="f">Volume (m³)${num("fqC", "m³", "0.01")}</label><label class="f">Weight (kg)${num("fqK", "kg", "0.1")}</label></div>
+  <div class="row2"><label class="f">Days${num("fqD", "Days")}</label><label class="f">Quoted on<input id="fqO" type="date" value="${q.quoted_on ?? ""}"></label></div>
+  ${ed ? `<div class="btns"><button class="btn" id="fqSave">Save</button></div>` : ""}<div class="msg" id="fqMsg"></div>${ed ? delBtn("fqDel") : ""}`);
+  if ($("fqSave")) $("fqSave").onclick = async () => {
+    const n = (k) => $(k).value === "" ? null : Number($(k).value);
+    const row = { mode: $("fqM").value, total: n("fqT"), cbm: n("fqC"), weight_kg: n("fqK"), days: n("fqD"), quoted_on: $("fqO").value || q.quoted_on || today() };
+    if (row.total == null || row.total < 0) return $("fqMsg").textContent = "Add the total.";
+    const err = await save("profitist_freight_quotes", (t) => t.update(row).eq("id", id)); if (err) return $("fqMsg").textContent = err;
+    S.quotes = S.quotes.map((x) => x.id === id ? { ...x, ...row } : x); draw(); closeDrawer();
+  };
+  if ($("fqDel")) $("fqDel").onclick = async () => {
+    if (!confirm("Delete this freight quote? This can't be undone.")) return;
+    const err = await save("profitist_freight_quotes", (t) => t.delete().eq("id", id)); if (err) return $("fqMsg").textContent = err;
+    S.quotes = S.quotes.filter((x) => x.id !== id); draw(); closeDrawer();
+  };
 }
 
 const PLIN = JSON.parse(localStorage.getItem("st.3pl") || '{"orders":300,"unitsPerOrder":1.3,"hoursPerOrder":0.12,"hourValue":35,"homeSupplies":0.6,"plPick":3.25,"plExtraUnit":0.75,"plStorage":120,"plReceiving":45,"plMonthlyMin":0}');
@@ -567,14 +760,15 @@ function vPeople() {
     return { n: bs.length, spent, lead: bs.some((b) => b.received_on) ? leadTime(bs, null) : null };
   };
   const known = new Set(S.partners.map((p) => p.name.toLowerCase()));
-  const unlisted = [...new Set(S.purch.map((b) => b.supplier).filter((s) => s && !known.has(s.toLowerCase())))];
+  const unlisted = [...new Set(live().map((b) => b.supplier).filter((s) => s && !known.has(s.toLowerCase())))];
   return `<h2 class="sec">Your <i>people</i></h2><p class="sub">Factories, trading companies, agents, forwarders, and 3PLs${tip("3pl")}: who made what, what they charged, and how long their orders took.</p>
-  ${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addP">Add a partner</button></div>` : ""}
+  ${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addP">Add a partner</button><button class="btn ghost" id="aliOrder">Add an Alibaba order</button>${tip("alibaba")}</div>` : ""}
   ${S.partners.length ? `<div class="card tw"><table><tr><th>Name</th><th>Kind</th><th>Where</th><th class="num">Orders</th>${canEdit() ? `<th class="num">Spent</th>` : ""}<th class="num">Days to arrive</th><th class="num">Score${tip("score")}</th></tr>${S.partners.map((p) => { const s = stats(p); return `<tr data-open="partner:${esc(p.id)}"><td>${esc(p.name)}<small>${esc(p.makes || "")}</small></td><td>${esc(PKIND[p.kind] ?? p.kind)}</td><td>${esc([p.city, p.country].filter(Boolean).join(", "))}</td><td class="num">${s.n || ""}</td>${canEdit() ? `<td class="num">${s.spent ? usd(s.spent) : ""}</td>` : ""}<td class="num">${s.lead ?? ""}</td><td class="num">${(() => { const sc = X.partnerScore(p); return sc == null ? "" : sc; })()}</td></tr>`; }).join("")}</table></div>` : `<div class="card empty"><h3>No partners <i>yet</i></h3>Add the factories and forwarders you work with.</div>`}
   ${unlisted.length && canEdit() ? `<p class="note">Suppliers on your orders that aren't listed yet: ${unlisted.slice(0, 12).map((s) => `<button class="link" data-newp="${esc(s)}">${esc(s)}</button>`).join(", ")}</p>` : ""}`;
 }
 function wirePeople() {
   if ($("addP")) $("addP").onclick = () => openPartner();
+  if ($("aliOrder")) $("aliOrder").onclick = openAlibaba;
   $("view").querySelectorAll("[data-newp]").forEach((el) => el.onclick = () => openPartner("new:" + el.dataset.newp));
 }
 function openPartner(id) {
@@ -583,7 +777,7 @@ function openPartner(id) {
   <div class="row2"><label class="f">Name<input id="ppN" value="${esc(p.name)}"></label><label class="f">Kind<select id="ppK">${Object.entries(PKIND).map(([k, v]) => `<option value="${k}" ${p.kind === k ? "selected" : ""}>${v}</option>`).join("")}</select></label></div>
   <div class="row2"><label class="f">City<input id="ppC" value="${esc(p.city)}"></label><label class="f">Country<input id="ppCo" value="${esc(p.country)}"></label></div>
   <label class="f">What they make or do<input id="ppM" value="${esc(p.makes)}"></label><label class="f">Contact<input id="ppCt" value="${esc(p.contact)}"></label><label class="f">Notes<input id="ppNo" value="${esc(p.notes)}"></label>
-  ${canEdit() ? `<div class="btns"><button class="btn" id="ppSave">Save</button>${p.id ? `<button class="btn ghost" id="ppDel">Remove</button>` : ""}</div>` : ""}<div class="msg" id="ppMsg"></div>`);
+  ${canEdit() ? `<div class="btns"><button class="btn" id="ppSave">Save</button></div>` : ""}<div class="msg" id="ppMsg"></div>${canEdit() && p.id ? delBtn("ppDel") : ""}`);
   if ($("ppSave")) $("ppSave").onclick = async () => {
     const row = { name: $("ppN").value.trim(), kind: $("ppK").value, city: $("ppC").value.trim(), country: $("ppCo").value.trim() || "CN", makes: $("ppM").value.trim(), contact: $("ppCt").value.trim(), notes: $("ppNo").value.trim() };
     if (!row.name) return $("ppMsg").textContent = "Add a name.";
@@ -591,7 +785,7 @@ function openPartner(id) {
     if (!S.demo) { const r = p.id ? await sb.from("profitist_partners").update(row).eq("id", p.id) : await sb.from("profitist_partners").insert({ ...row, workspace_id: S.ws }).select("id").single(); if (r.error) return $("ppMsg").textContent = r.error.message; if (!p.id) nid = r.data.id; }
     S.partners = [{ ...row, id: nid }, ...S.partners.filter((x) => x.id !== nid)]; draw(); closeDrawer();
   };
-  if ($("ppDel")) $("ppDel").onclick = async () => { if (!confirm("Remove this partner? Orders keep their history.")) return; const err = await save("profitist_partners", (t) => t.delete().eq("id", p.id)); if (err) return alert(err); S.partners = S.partners.filter((x) => x.id !== p.id); draw(); closeDrawer(); };
+  if ($("ppDel")) $("ppDel").onclick = async () => { if (!confirm("Delete this partner? Orders keep their history. This can't be undone.")) return; const err = await save("profitist_partners", (t) => t.delete().eq("id", p.id)); if (err) return $("ppMsg").textContent = err; S.partners = S.partners.filter((x) => x.id !== p.id); draw(); closeDrawer(); };
 }
 
 // ---------- plan and settings ----------
@@ -645,6 +839,7 @@ function vSettings() {
   const cell = (v) => v === "yes" ? `<span class="yes">✓</span>` : v ? esc(v) : `<span style="color:var(--line)">–</span>`;
   const myRole = { owner: "Owner", admin: "Admin", team: "Team" };
   return `<h2 class="sec">Plan and <i>settings</i></h2><p class="sub">${esc(w.name)} is on the ${PLAN_NAME[w.plan] ?? "Free"} plan${w.is_home ? `, included with The Profitist${tip("profitist")}` : ""}. You're ${w.role === "admin" ? "an" : "the"} ${myRole[w.role]?.toLowerCase() ?? "owner"}.</p>
+  ${CH.card()}
   ${planCards(w)}
   <div class="card tw"><table class="plans"><tr><th></th>${cols.map((c, i) => `<th class="${i === 3 ? "top-plan" : ""}">${PLAN_NAME[c]}${w.plan === c ? `<br><span class="pill kraft">Yours</span>` : ""}</th>`).join("")}</tr>${PLANS.map((r) => `<tr><td>${esc(r[0])}${r[0] === "Open orders" ? tip("open") : r[0] === "Team seats" ? tip("team") : ""}</td>${r.slice(1).map((v) => `<td>${cell(v)}</td>`).join("")}</tr>`).join("")}</table>
   <p class="note">The Free plan stays free.</p></div>
@@ -653,6 +848,7 @@ function vSettings() {
     ${S.invites.map((i) => `<div class="item">${esc(i.email)} · ${myRole[i.role]}<small>Invited, joins at first sign-in</small></div>`).join("")}
     <div class="row2"><input id="invEm" type="email" placeholder="Their email"><select id="invRole"><option value="team">Team: follows orders, adds updates</option><option value="admin">Admin: also sees and edits costs</option></select></div><div class="btns"><button class="btn ghost" id="invGo">Invite</button></div><div class="msg" id="invMsg"></div></div>` : ""}
   ${canEdit() && !S.demo ? `<div class="card"><b>Brand name</b><input id="wsRename" maxlength="80" value="${esc(w.name)}" aria-label="Brand name" style="margin-top:10px"><div class="btns"><button class="btn ghost" id="wsRenameGo">Save name</button></div><div class="msg" id="wsRenameMsg"></div></div>` : ""}
+  ${canEdit() && !isTeam() ? `<div class="card"><b>Import from a file</b><p class="note" style="margin-top:4px">Bring in partners, payments, and factory quotes from a spreadsheet. Products and supplier orders work here too.</p><div class="btns"><button class="btn ghost" id="imOpen">Import from a file</button></div></div>` : ""}
   <div class="card"><b>More from us</b><div class="suite" style="margin-top:10px">${SUITE.map(([n, l, u, t]) => `<a href="${u}" target="_blank" rel="noopener"><b>${esc(n)}${t ? tip(t) : ""}</b><span>${esc(l)}</span></a>`).join("")}</div></div>
   ${S.demo ? "" : `<div class="card"><b>Your account</b>
     <div class="item">Two-step sign-in<small id="mfaState">Checking…</small></div>
@@ -660,7 +856,9 @@ function vSettings() {
   <div class="card"><div class="btns" style="margin:0"><button class="btn ghost" id="wnOpen">What's new</button><a class="btn ghost" href="mailto:hello@thesupplyist.app" style="text-decoration:none">Write to us</a>${S.demo ? "" : `<button class="btn ghost" id="signOut">Sign out</button>`}</div></div>`;
 }
 function wireSettings() {
+  CH.wire();
   $("wnOpen").onclick = () => whatsNew(true);
+  if ($("imOpen")) $("imOpen").onclick = () => openImport("settings", "partners");
   if ($("plPer")) $("plPer").onclick = (e) => { const b = e.target.closest("[data-per]"); if (!b) return; S.period = b.dataset.per; draw(); };
   const go = async (btn, body) => {
     if (S.demo) return $("plMsg").textContent = "This is sample data. Start free with your own brand to choose a plan.";
@@ -761,6 +959,11 @@ async function openDeleteAccount() {
 // ---------- what's new: once per update (fresh accounts see nothing) ----------
 const WHATS_NEW = [
   // Add the newest update at the top: { v: "1.1", items: ["…", "…", "…"] }
+  { v: "1.3", items: [
+    "Sales channels: connect more than one Shopify store, and add Etsy, Amazon, Faire, TikTok Shop, and wholesale by uploading each one's sales report. Find them under Plan and settings.",
+    "Your reorder dates now use the sales from every channel, added up. Stock counts from the channels you choose.",
+    "Add an Alibaba order from its Trade Assurance PDF, a screenshot of the order page, or the order email.",
+  ] },
   { v: "1.2", items: [
     "Paid plans are here: Starter, Growth, and Pro, billed monthly or yearly. Choose one under Plan and settings. The Free plan stays free.",
     "Growth and Pro follow unlimited open orders, add shipping compare, and read 200 orders and bills a month.",
@@ -805,6 +1008,7 @@ function startDemo() {
     { purchase_id: "b2", kind: "product", product_id: "p3", qty: 200, amount: 1400 },
     { purchase_id: "b3", kind: "product", product_id: "p1", qty: 100, amount: 1900 }, { purchase_id: "b3", kind: "freight", qty: 0, amount: 520 }, { purchase_id: "b3", kind: "duty", qty: 0, amount: 310 },
   ];
+  S.plines.forEach((l, i) => { l.id = "l" + (i + 1); });
   S.j = [
     { purchase_id: "b1", stage: "in_transit", ship_mode: "sea_lcl", factory_id: "f1", forwarder_id: "w1", eta: addDays(t, 12), cartons: 24, cbm: 2.1, weight_kg: 260, spread: "value", container_no: "MSKU1234565", carrier_scac: "MAEU", last_event: "On the water, due in 12 days" },
     { purchase_id: "b2", stage: "production", ready_on: addDays(t, 9), spread: "value" },
@@ -818,6 +1022,11 @@ function startDemo() {
   const pace = { d1: [1.3, "Online store"], d2: [3.2, "Faire"], d3: [4, "Amazon"] };
   for (let d = 1; d <= 60; d++) for (const [v, [q, ch]] of Object.entries(pace)) S.sales.push({ day: addDays(t, -d), kind: "sale", variant_id: v, channel: d % 3 ? "Online store" : ch, qty: Math.round(q * (0.6 + ((d * 7) % 9) / 10)) });
   X.demo();
+  // The guided setup can be previewed in sample mode: &setup=1 opens the three steps, &checklist=1 shows the card.
+  const q = new URLSearchParams(location.search);
+  if (q.has("setup") || q.has("checklist")) S.demoSetup = { ...SETUP0 };
+  else S.wss[0].channels = CH.sample(addDays, t); // the first-run preview starts with no channels, like a new brand
+  if (q.has("setup")) { S.firstRun = 1; S.frErr = ""; S.view = "orders"; }
   S.loaded = true; show("app"); drawShell(); draw();
 }
 

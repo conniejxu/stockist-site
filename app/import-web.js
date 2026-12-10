@@ -56,12 +56,13 @@ export async function readXlsx(buf) {
 export function installImport(C) {
   const { S, $, esc, today, canEdit, W, sb, call } = C;
   const D = { busy: false, order: null, err: "", name: "", paste: false, addNew: true, done: "" }; // reading one order document
-  const I = { type: "products", rows: [], header: true, map: {}, name: "", result: null, busy: false, done: null, err: "", paste: false };
+  const I = { type: "products", rows: [], header: true, map: {}, name: "", result: null, busy: false, done: null, err: "", paste: false, only: null, ali: false };
   const ACT = { new: ["up", "New"], update: ["kraft", "Update"], skip: ["warn", "Skipped"] };
 
   const headers = () => I.header ? I.rows[0] ?? [] : (I.rows[0] ?? []).map((_, i) => "Column " + (i + 1));
   const dataRows = () => I.header ? I.rows.slice(1) : I.rows;
-  const have = () => ({ prods: S.prods, partners: S.partners, purch: S.purch, payments: S.payments ?? [], squotes: S.squotes ?? [] });
+  // Deleted orders are kept as canceled, so a file that names one makes a new order instead of updating a hidden one.
+  const have = () => ({ prods: S.prods, partners: S.partners, purch: S.purch.filter((b) => b.status !== "canceled"), payments: S.payments ?? [], squotes: S.squotes ?? [] });
   function check() { I.result = I.rows.length ? plan(I.type, dataRows(), I.map, have(), today()) : null; }
   function take(rows, name) {
     I.rows = rows; I.name = name; I.done = null; I.err = "";
@@ -71,11 +72,16 @@ export function installImport(C) {
     check();
   }
   function reset() { Object.assign(I, { rows: [], map: {}, name: "", result: null, done: null, err: "" }); }
+  // Opened from a button elsewhere: start on one type, and show only the types that fit where it was opened from (all when only is left out).
+  // opts.ali: opened from "Add an Alibaba order", so the reader shows on its own, with Alibaba's words.
+  function start(type, only, opts) { if (I.busy || D.busy) return; I.type = type; I.only = only ?? null; I.ali = !!opts?.ali; I.paste = false; D.paste = false; Object.assign(D, { order: null, err: "", done: "" }); reset(); }
+  const shows = (t) => !I.only || I.only.includes(t);
 
   function view() {
     const head = `<h2 class="sec">Bring it <i>in</i></h2><p class="sub">Import products, partners, supplier orders, payments, and factory quotes from a spreadsheet instead of typing each one. You see every row before anything is saved, and importing the same file again updates rather than doubles.</p>`;
     if (!canEdit()) return head + `<div class="card empty">Only owners and admins can import.</div>`;
-    const types = `<div class="seg" id="imT">${TYPES.map((t) => `<button data-t="${t}" class="${I.type === t ? "on" : ""}">${SPECS[t].label}</button>`).join("")}<button data-t="read" class="${I.type === "read" ? "on" : ""}">Order PDF or photo</button></div>`;
+    if (I.ali) return `<h2 class="sec">Add an <i>Alibaba order</i></h2><p class="sub">Alibaba doesn't let apps read your orders, so upload the Trade Assurance order PDF, a screenshot of the order page, or paste the order email. We read the supplier, the order number, and every line, and you check it before anything is saved.</p>${D.order ? "" : `<div class="card">${readView()}</div>`}` + readPreview();
+    const types = `<div class="seg" id="imT">${TYPES.filter(shows).map((t) => `<button data-t="${t}" class="${I.type === t ? "on" : ""}">${SPECS[t].label}</button>`).join("")}${shows("read") ? `<button data-t="read" class="${I.type === "read" ? "on" : ""}">Order PDF or photo</button>` : ""}</div>`;
     if (I.type === "read") return head + `<div class="card">${types}${readView()}</div>` + readPreview();
     const spec = SPECS[I.type];
     const cols = `<div class="note">Columns: ${spec.fields.map((x) => esc(x.label) + (x.req ? "*" : "")).join(", ")}. * is needed. ${esc(HINT[I.type])}</div>`;
@@ -114,8 +120,8 @@ export function installImport(C) {
   const KIND = { product: "Product", freight: "Freight", duty: "Duty", fees: "Fees", sample: "Samples", packaging: "Packaging", other: "Other" };
   function readView() {
     if (D.order) return "";
-    return `<div class="note">Add the order confirmation or proforma invoice your factory sent, and we read the supplier, the order number, and every line. You check it before anything is saved. Alibaba Trade Assurance orders work too.</div>
-      <div class="btns"><button class="btn" id="rdPick" ${D.busy ? "disabled" : ""}>${D.busy ? "Reading…" : "Choose a PDF or photo"}</button><button class="btn ghost" id="rdPaste" ${D.busy ? "disabled" : ""}>Paste the order text</button></div>
+    return `${I.ali ? "" : `<div class="note">Add the order confirmation or proforma invoice your factory sent, and we read the supplier, the order number, and every line. You check it before anything is saved. Alibaba Trade Assurance orders work too.</div>`}
+      <div class="btns"${I.ali ? ` style="margin-top:0"` : ""}><button class="btn" id="rdPick" ${D.busy ? "disabled" : ""}>${D.busy ? "Reading…" : I.ali ? "Choose a PDF or screenshot" : "Choose a PDF or photo"}</button><button class="btn ghost" id="rdPaste" ${D.busy ? "disabled" : ""}>${I.ali ? "Paste the order email" : "Paste the order text"}</button></div>
       <input type="file" id="rdFile" accept="application/pdf,image/jpeg,image/png,image/webp" class="hide">
       ${D.paste ? `<label class="f">Paste the order email or message<textarea id="rdText" rows="7"></textarea></label><div class="btns"><button class="btn" id="rdUse">Read it</button></div>` : ""}
       <div class="msg" id="rdMsg">${esc(D.busy ? "This takes about half a minute." : D.err || D.done)}</div>`;
@@ -277,6 +283,6 @@ export function installImport(C) {
     await C.load(); C.draw();
   }
 
-  return { tab: ["import", "Import"], view, wire };
+  return { view, wire, start };
 }
 export { MAX_ROWS };
