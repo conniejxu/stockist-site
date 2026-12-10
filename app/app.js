@@ -4,10 +4,13 @@ const { createClient } = window.supabase; // local copy, vendor/supabase-2.45.4.
 import { STAGES, MODES, spreadLanded, dutyEstimate, compareShippers, reorder, leadTime, threePL } from "./journey-lib.js";
 import { install } from "./scope-web.js";
 import { installImport } from "./import-web.js";
+// Plan prices: one constant, kept in prices.js so the home page's pricing section reads the same numbers.
+import { PRICES, PLAN_LINES, TRACKING_LIVE, price, yearlySavesTwoMonths } from "./prices.js";
 
 const SB = "https://bkrhwgffmqufqlpgsssj.supabase.co", KEY = "sb_publishable_-LWGYK6tH8J8PkJgu-_YEw_-Fl0L4aG";
 const FN = SB + "/functions/v1/stockist";
-const VERSION = "1.1";
+const BILLING_FN = SB + "/functions/v1/supplyist-stripe";
+const VERSION = "1.2";
 const sb = createClient(SB, KEY, { auth: { persistSession: true, storageKey: "stockist.auth" } });
 
 // ---------- helpers ----------
@@ -56,7 +59,7 @@ document.addEventListener("click", (e) => {
 }, true);
 
 // ---------- state ----------
-const S = { demo: false, user: null, wss: [], ws: null, view: localStorage.getItem("st.view") || "orders", loaded: false,
+const S = { demo: false, user: null, wss: [], ws: null, view: localStorage.getItem("st.view") || "orders", loaded: false, period: "monthly", paid: false,
   prods: [], purch: [], plines: [], j: [], ev: [], links: [], partners: [], quotes: [], hts: [], layers: [], sales: [], members: [], invites: [] };
 const W = () => S.wss.find((w) => w.id === S.ws) ?? null;
 const canEdit = () => S.demo || ["owner", "admin"].includes(W()?.role);
@@ -69,6 +72,25 @@ async function call(body) {
   const { data: { session } } = await sb.auth.getSession();
   return fetch(FN, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + (session?.access_token ?? "") }, body: JSON.stringify(body) })
     .then((r) => r.json()).catch(() => ({ error: "Network problem. Try again." }));
+}
+
+// Checkout and the billing portal (Stripe), through the supplyist-stripe function. The plan itself only ever changes on the server.
+async function billing(body) {
+  const { data: { session } } = await sb.auth.getSession();
+  return fetch(BILLING_FN, { method: "POST", headers: { "content-type": "application/json", apikey: KEY, authorization: "Bearer " + (session?.access_token ?? "") }, body: JSON.stringify(body) })
+    .then((r) => r.json().catch(() => ({ error: "That didn't work just now. Try again in a moment." }))).catch(() => ({ error: "Network problem. Try again." }));
+}
+// Reads each brand's plan again, after checkout or a visit to the billing portal.
+async function refreshMe() {
+  const r = await call({ action: "me" });
+  if (!r.error && r.workspaces?.length) { S.wss = r.workspaces; drawShell(); if (S.view === "settings") draw(); }
+}
+// Back from checkout at #plan?paid=1: open the Plan tab, say thanks, and read the plan again a few times while it updates.
+function planReturn() {
+  if (!location.hash.startsWith("#plan")) return;
+  S.view = "settings"; localStorage.setItem("st.view", "settings");
+  if (/[?&]paid=1/.test(location.hash)) { S.paid = true; for (const ms of [4000, 10000, 20000]) setTimeout(refreshMe, ms); }
+  history.replaceState(null, "", location.pathname + location.search);
 }
 
 // ---------- boot ----------
@@ -99,6 +121,7 @@ async function afterSignIn() {
   S.wss = r.workspaces ?? [];
   if (!S.wss.length) { show("newws"); return; }
   S.ws = S.wss.some((w) => w.id === localStorage.getItem("st.ws")) ? localStorage.getItem("st.ws") : (S.wss.find((w) => w.is_home) ?? S.wss[0]).id;
+  planReturn();
   show("app"); drawShell(); await load(); draw(); whatsNew();
 }
 
@@ -145,7 +168,17 @@ function drawShell() {
   $("demoBar").classList.toggle("hide", !S.demo);
   $("wsPick").innerHTML = S.wss.map((w) => `<option value="${esc(w.id)}" ${w.id === S.ws ? "selected" : ""}>${esc(w.name)}</option>`).join("") + (S.demo ? "" : `<option value="__new">Add a brand…</option>`);
   $("wsPick").onchange = async (e) => {
-    if (e.target.value === "__new") { $("wsName").value = ""; show("newws"); return; }
+    if (e.target.value === "__new") {
+      // Free, Starter, and Growth run one brand. With Pro on any brand you own, you can add more, and Pro covers them all.
+      const owned = S.wss.filter((w) => w.role === "owner");
+      if (owned.length && !owned.some((w) => w.plan === "pro")) {
+        e.target.value = S.ws;
+        openDrawer(`<div class="evtop"><div><h3>All your brands, <i>one plan</i></h3><div class="evsum">Running more than one brand comes with Pro, which covers all your brands. ${esc(W()?.name ?? "Your brand")} is on the ${PLAN_NAME[W()?.plan] ?? "Free"} plan.</div></div>${xBtn}</div><div class="btns"><button class="btn" id="toPro">See Pro</button></div>`);
+        $("toPro").onclick = () => { closeDrawer(); S.view = "settings"; localStorage.setItem("st.view", "settings"); drawShell(); draw(); };
+        return;
+      }
+      $("wsName").value = ""; show("newws"); return;
+    }
     S.ws = e.target.value; localStorage.setItem("st.ws", S.ws); drawShell(); $("view").innerHTML = `<div class="empty">Loading…</div>`; await load(); draw();
   };
   const w = W();
@@ -273,8 +306,10 @@ function wireOrders() { if ($("addOrder")) $("addOrder").onclick = () => openNew
 function openNewOrder(bid) {
   const b = bid ? { ...S.purch.find((x) => x.id === bid) } : { supplier: "", order_ref: "", ordered_on: today(), currency: "USD", fx_to_usd: 1, notes: "" };
   const L = bid ? linesOf(bid).map((l) => ({ ...l })) : [{ kind: "product", product_id: "", description: "", qty: "", amount: "" }];
-  if (!bid && W()?.plan === "free" && openCount() >= 2 && !S.demo) {
-    openDrawer(`<div class="evtop"><div><h3>Two open <i>orders</i></h3><div class="evsum">The free plan follows 2 open orders at a time${tip("open")}. Mark one as selling once it arrives, or see the plans.</div></div>${xBtn}</div><div class="btns"><button class="btn" id="toPlans">See plans</button></div>`);
+  const cap = { free: 2, starter: 10 }[W()?.plan ?? "free"];
+  if (!bid && cap && openCount() >= cap && !S.demo) {
+    const st = W()?.plan === "starter";
+    openDrawer(`<div class="evtop"><div><h3>${st ? "Ten" : "Two"} open <i>orders</i></h3><div class="evsum">${st ? "The Starter plan follows 10 open orders at a time" : "The free plan follows 2 open orders at a time"}${tip("open")}. Mark one as selling once it arrives, or ${st ? "move to Growth for unlimited open orders" : "see the plans"}.</div></div>${xBtn}</div><div class="btns"><button class="btn" id="toPlans">See plans</button></div>`);
     $("toPlans").onclick = () => { closeDrawer(); S.view = "settings"; drawShell(); draw(); }; return;
   }
   const kinds = [["product", "Product"], ["freight", "Freight"], ["duty", "Duty"], ["fees", "Fees"], ["sample", "Samples"], ["packaging", "Packaging"], ["other", "Other"]];
@@ -329,7 +364,7 @@ function openOrder(bid) {
   <label class="f">Notes<input id="jNotes" value="${esc(j.notes ?? "")}"></label>
   ${team ? `<label class="f">Add an update<input id="jUpd" maxlength="300" placeholder="For example: cartons packed, or booked on a ship"></label>` : ""}
   ${ed ? `<label class="f" style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="jFinal" ${j.landed_final ? "checked" : ""} style="width:auto">All freight, duty, and fee bills are in, so landed cost is final</label>` : ""}
-  <div class="btns"><button class="btn" id="jSave">${team ? "Add update" : "Save"}</button>${ed ? `<button class="btn ghost" id="jLink">Copy supplier link</button>` : ""}<button class="btn ghost" id="jTrack">Track container</button>${ed ? `<button class="btn ghost" id="jCosts">Edit costs</button>` : ""}</div><div class="msg" id="jMsg"></div>
+  <div class="btns"><button class="btn" id="jSave">${team ? "Add update" : "Save"}</button>${ed ? `<button class="btn ghost" id="jLink">Copy supplier link</button>` : ""}${TRACKING_LIVE ? `<button class="btn ghost" id="jTrack">Track container</button>` : ""}${ed ? `<button class="btn ghost" id="jCosts">Edit costs</button>` : ""}</div><div class="msg" id="jMsg"></div>
   ${X.orderSummary(bid)}${X.orderBtns(bid)}
   ${ed ? `<h4>Landed cost per unit${tip("landed")}</h4>${Lc.length ? `<div class="tw"><table><tr><th>Product</th><th class="num">Units</th><th class="num">Per unit</th><th class="num">Total</th></tr>${Lc.map((x) => `<tr><td>${esc(prodName(x.product_id) || x.description || "Product")}</td><td class="num">${int(x.qty)}</td><td class="num">${usd(x.unit_cost, 2)}</td><td class="num">${usd(x.total, 2)}</td></tr>`).join("")}</table></div>` : `<div class="item">Add product lines with Edit costs to see landed cost.</div>`}
   <div class="item">Freight ${usd(extra("freight"), 2)} · Duties ${usd(extra("duty"), 2)} · Fees ${usd(extra("fees"), 2)}<small>${dEst ? `Duty estimate from your HTS codes${tip("hts")}: ${usd(dEst.total, 2)} (duty ${usd(dEst.duty, 2)}, processing fee ${usd(dEst.mpf, 2)}${dEst.hmf ? `, harbor fee ${usd(dEst.hmf, 2)}` : ""}). It's an estimate, so confirm with your broker.` : "Set HTS codes under Duties to see a duty estimate."}</small></div>` : ""}
@@ -372,11 +407,11 @@ function openOrder(bid) {
     try { await navigator.clipboard.writeText(r.url); $("jMsg").innerHTML = `Copied. Send it to your supplier${tip("supplier_link")}. It works for 120 days with no sign-in.`; }
     catch { $("jMsg").innerHTML = `Send this link to your supplier: <input value="${esc(r.url)}" readonly onclick="this.select()">`; }
   };
-  $("jTrack").onclick = async () => {
+  if ($("jTrack")) $("jTrack").onclick = async () => {
     if (S.demo) return $("jMsg").textContent = "In sample mode we don't track containers.";
     $("jMsg").textContent = "Starting tracking…";
     const r = await call({ action: "track", purchase_id: bid });
-    $("jMsg").textContent = r.error ? r.error : "Tracking started. Arrival dates and port pickup deadlines now update on their own.";
+    $("jMsg").textContent = r.error ? r.error : r.status === "pending" ? "Tracking requested. We'll update this order once the shipping line confirms." : "Tracking started. Arrival dates and port pickup deadlines now update on their own.";
   };
 }
 
@@ -482,7 +517,12 @@ function openLayers() {
 }
 
 const SHIPIN = JSON.parse(localStorage.getItem("st.ship") || '{"units":500,"value":2500,"cbm":2,"weight_kg":250}');
+// Shipping compare comes with Growth and Pro. Free and Starter see what it does and the way to the plans.
+const hasGrowth = () => ["growth", "pro"].includes(W()?.plan);
 function vShip() {
+  if (!hasGrowth()) return `<h2 class="sec">Shipping <i>compare</i></h2><p class="sub">Compare express, air, and sea for a planned order, from your own past quotes and bills.</p>
+  <div class="card"><h3 style="font:400 26px/1.1 'Instrument Serif',Georgia,serif">Comes with <i>Growth</i></h3><p class="note" style="font-size:14px">Shipping compare is part of the Growth and Pro plans. ${esc(W()?.name ?? "Your brand")} is on the ${PLAN_NAME[W()?.plan] ?? "Free"} plan.${canEdit() ? "" : " Ask the brand owner to change the plan."}</p>
+  ${canEdit() ? `<div class="btns"><button class="btn" id="shPlans">See plans</button></div>` : ""}</div>`;
   return `<h2 class="sec">Shipping <i>compare</i></h2><p class="sub">Compare express, air, and sea for a planned order${tip("lcl")}${tip("fcl")}. Costs come from your own past quotes and bills, scaled to this order's size. Cash cost counts the money tied up while goods travel, at about 1% a month.</p>
   <div class="card"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px">${[["units", "Units"], ["value", "Goods value ($)"], ["cbm", "Volume (m³)"], ["weight_kg", "Weight (kg)"]].map(([k, v]) => `<label class="f" style="margin:0">${v}<input data-sh="${k}" type="number" min="0" value="${SHIPIN[k] ?? ""}"></label>`).join("")}</div><div id="shOut"></div></div>
   <div class="card"><b>Your quotes and bills</b>
@@ -490,6 +530,7 @@ function vShip() {
   ${canEdit() ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px;align-items:end;margin-top:10px"><select id="qMode">${Object.entries(MODES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><input id="qTot" type="number" min="0" placeholder="Total $"><input id="qCbm" type="number" min="0" step="0.01" placeholder="m³"><input id="qKg" type="number" min="0" placeholder="kg"><input id="qDays" type="number" min="0" placeholder="Days"><button class="btn ghost" id="qAdd">Add</button></div>` : ""}</div>`;
 }
 function wireShip() {
+  if (!hasGrowth()) { if ($("shPlans")) $("shPlans").onclick = () => { S.view = "settings"; localStorage.setItem("st.view", "settings"); drawShell(); draw(); }; return; }
   const out = () => {
     const rows = compareShippers(S.quotes, { units: Number(SHIPIN.units) || 0, value: Number(SHIPIN.value) || 0, cbm: Number(SHIPIN.cbm) || 0, weight_kg: Number(SHIPIN.weight_kg) || 0 });
     $("shOut").innerHTML = rows.length ? `<div class="tw" style="margin-top:12px"><table><tr><th>Option</th><th class="num">Freight</th><th class="num">Days</th><th class="num">Cash cost</th><th class="num">Total</th><th class="num">Per unit</th></tr>${rows.map((r, i) => `<tr><td>${esc(MODES[r.mode])}${i === 0 ? ` <span class="pill up">Cheapest</span>` : ""}</td><td class="num">${usd(r.freight)}</td><td class="num">${r.days}</td><td class="num">${usd(r.cash)}</td><td class="num"><b>${usd(r.total)}</b></td><td class="num">${r.per_unit == null ? "–" : usd(r.per_unit, 2)}</td></tr>`).join("")}</table></div>` : `<p class="note">Add a quote below to compare.</p>`;
@@ -555,15 +596,36 @@ function openPartner(id) {
 
 // ---------- plan and settings ----------
 const PLANS = [
-  ["Price", "$0", "$19 a month", "$49 a month", "$99 a month"],
   ["Open orders", "2 at a time", "10 at a time", "Unlimited", "Unlimited"],
   ["Landed cost and duties", "yes", "yes", "yes", "yes"],
   ["Stock and reorder dates", "yes", "yes", "yes", "yes"],
   ["Supplier links", "yes", "yes", "yes", "yes"],
-  ["Container tracking", "", "", "yes", "yes"],
+  ...(TRACKING_LIVE ? [["Container tracking", "", "", "yes", "yes"]] : []),
   ["Shipping compare", "", "", "yes", "yes"],
-  ["Several brands and team seats", "", "", "", "yes"],
+  ["Order and bill reads", "10 a month", "10 a month", "200 a month", "200 a month"],
+  ["Brands", "1 brand", "1 brand", "1 brand", "All your brands, one plan"],
+  ["Team seats", "", "", "", "yes"],
 ];
+const PAID = ["starter", "growth", "pro"];
+// Where a brand's plan is billed: "stripe" is this site, "appstore" is the App Store, "profitist" comes with The Profitist.
+const planSource = (w) => String(w?.plan_source ?? "").toLowerCase();
+// The Monthly and Yearly toggle, the three plans with prices, and who can choose one.
+function planCards(w) {
+  const src = planSource(w), per = S.period, unit = per === "monthly" ? "a month" : "a year";
+  const thanks = S.paid ? `<p class="note ok">Thanks, your plan is updating. This page refreshes on its own in a few seconds.</p>` : "";
+  if (w.is_home || src === "profitist") return thanks;
+  let how = "", choose = false;
+  if (src === "stripe" && w.plan !== "free") how = canEdit() ? `<p class="note">Your plan is billed here on thesupplyist.app. Change it, update your card, or cancel in billing.</p><div class="btns"><button class="btn" id="plManage">Manage billing</button></div>` : `<p class="note">Ask the brand owner to change the plan.</p>`;
+  else if (src === "appstore" && w.plan !== "free") how = `<p class="note">This plan is billed through the App Store. Change or cancel it on your iPhone, in Settings &gt; Apple ID &gt; Subscriptions.</p>`;
+  else if (!canEdit()) how = `<p class="note">Ask the brand owner to change the plan.</p>`;
+  else choose = true;
+  const cards = PAID.map((k) => `<div class="pcard ${w.plan === k ? "mine" : ""}"><div class="pname">${k === "pro" ? "<i>Pro</i>" : PLAN_NAME[k]}${w.plan === k ? ` <span class="pill kraft">Yours</span>` : ""}</div>
+    <div class="pprice">${price(PRICES[k][per])}<small>${unit}</small></div><p>${esc(PLAN_LINES[k])}</p>
+    ${choose && w.plan !== k ? `<button class="btn ${k === "growth" ? "" : "ghost"}" data-choose="${k}">Choose</button>` : ""}</div>`).join("");
+  return `${thanks}<div class="seg" id="plPer"><button data-per="monthly" class="${per === "monthly" ? "on" : ""}">Monthly</button><button data-per="yearly" class="${per === "yearly" ? "on" : ""}">Yearly</button>${yearlySavesTwoMonths() ? `<span class="pill ${per === "yearly" ? "up" : ""}" style="align-self:center">2 months free</span>` : ""}</div>
+  <div class="pcards">${cards}</div><p class="note">Starter and Growth are for one brand. Pro covers every brand you own.</p>${how}<div class="msg" id="plMsg"></div>
+  ${choose ? `<p class="note">Plans renew automatically until canceled. Cancel anytime under Manage billing. The Free plan stays free.</p>` : ""}`;
+}
 const SUITE = [
   ["The Profitist", "Money and business numbers in one dashboard.", "https://theprofitist.app", "profitist"],
   ["The Hourist", "Plan your day, week, and year in one place.", "https://apps.apple.com/app/id6842365926"],
@@ -583,8 +645,9 @@ function vSettings() {
   const cell = (v) => v === "yes" ? `<span class="yes">✓</span>` : v ? esc(v) : `<span style="color:var(--line)">–</span>`;
   const myRole = { owner: "Owner", admin: "Admin", team: "Team" };
   return `<h2 class="sec">Plan and <i>settings</i></h2><p class="sub">${esc(w.name)} is on the ${PLAN_NAME[w.plan] ?? "Free"} plan${w.is_home ? `, included with The Profitist${tip("profitist")}` : ""}. You're ${w.role === "admin" ? "an" : "the"} ${myRole[w.role]?.toLowerCase() ?? "owner"}.</p>
-  <div class="card tw"><table class="plans"><tr><th></th>${cols.map((c, i) => `<th class="${i === 3 ? "top-plan" : ""}">${PLAN_NAME[c]}${w.plan === c ? `<br><span class="pill kraft">Yours</span>` : ""}</th>`).join("")}</tr>${PLANS.map((r) => `<tr><td>${esc(r[0])}${r[0] === "Open orders" ? tip("open") : r[0].startsWith("Several") ? tip("team") : ""}</td>${r.slice(1).map((v) => `<td>${cell(v)}</td>`).join("")}</tr>`).join("")}</table>
-  <p class="note">The Free plan stays free. Paid plans open soon. To move up early, write to <a href="mailto:hello@thesupplyist.app">hello@thesupplyist.app</a>. Profitist subscribers get Starter included.</p></div>
+  ${planCards(w)}
+  <div class="card tw"><table class="plans"><tr><th></th>${cols.map((c, i) => `<th class="${i === 3 ? "top-plan" : ""}">${PLAN_NAME[c]}${w.plan === c ? `<br><span class="pill kraft">Yours</span>` : ""}</th>`).join("")}</tr>${PLANS.map((r) => `<tr><td>${esc(r[0])}${r[0] === "Open orders" ? tip("open") : r[0] === "Team seats" ? tip("team") : ""}</td>${r.slice(1).map((v) => `<td>${cell(v)}</td>`).join("")}</tr>`).join("")}</table>
+  <p class="note">The Free plan stays free.</p></div>
   ${w.plan === "pro" && canEdit() && !S.demo ? `<div class="card"><b>Team${tip("team")}</b>
     ${S.members.map((m) => `<div class="item">${m.user_id === S.user?.id ? "You" : "Teammate"} · ${myRole[m.role]}${w.role === "owner" && m.user_id !== S.user?.id ? ` <button class="link" data-rm="${esc(m.user_id)}">Remove</button>` : ""}</div>`).join("")}
     ${S.invites.map((i) => `<div class="item">${esc(i.email)} · ${myRole[i.role]}<small>Invited, joins at first sign-in</small></div>`).join("")}
@@ -597,6 +660,16 @@ function vSettings() {
 }
 function wireSettings() {
   $("wnOpen").onclick = () => whatsNew(true);
+  if ($("plPer")) $("plPer").onclick = (e) => { const b = e.target.closest("[data-per]"); if (!b) return; S.period = b.dataset.per; draw(); };
+  const go = async (btn, body) => {
+    if (S.demo) return $("plMsg").textContent = "This is sample data. Start free with your own brand to choose a plan.";
+    btn.disabled = true; $("plMsg").textContent = "One moment…";
+    const r = await billing({ ...body, workspace_id: S.ws });
+    if (r.error || !/^https:\/\//.test(r.url ?? "")) { btn.disabled = false; return $("plMsg").textContent = r.error ?? "That didn't work just now. Try again in a moment."; }
+    location.href = r.url;
+  };
+  $("view").querySelectorAll("[data-choose]").forEach((el) => el.onclick = () => go(el, { action: "checkout", plan: el.dataset.choose, period: S.period }));
+  if ($("plManage")) $("plManage").onclick = () => go($("plManage"), { action: "portal" });
   if ($("delAcct")) { $("delAcct").onclick = openDeleteAccount; $("mfaAdd").onclick = openMfaEnroll; $("mfaDel").onclick = openMfaRemove; drawMfaState(); }
   if ($("signOut")) $("signOut").onclick = async () => { await sb.auth.signOut(); localStorage.removeItem("st.ws"); location.reload(); };
   if ($("invGo")) $("invGo").onclick = async () => { const r = await call({ action: "invite", workspace_id: S.ws, email: $("invEm").value, role: $("invRole").value }); $("invMsg").textContent = r.error ?? r.note; if (!r.error) { await load(); draw(); } };
@@ -679,6 +752,11 @@ async function openDeleteAccount() {
 // ---------- what's new: once per update (fresh accounts see nothing) ----------
 const WHATS_NEW = [
   // Add the newest update at the top: { v: "1.1", items: ["…", "…", "…"] }
+  { v: "1.2", items: [
+    "Paid plans are here: Starter, Growth, and Pro, billed monthly or yearly. Choose one under Plan and settings. The Free plan stays free.",
+    "Growth and Pro follow unlimited open orders, add shipping compare, and read 200 orders and bills a month.",
+    "All your brands, one plan: one Pro plan covers every brand you own, and adds team seats with costs kept to owners and admins.",
+  ] },
   { v: "1.1", items: [
     "Sourcing: compare factory quotes side by side, and track samples from asked for to approved.",
     "Cash: see deposits, balances, freight, and duty due week by week, with a payment plan for each order.",

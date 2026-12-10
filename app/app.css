@@ -116,3 +116,13 @@ td small{display:block;color:var(--mute)}
 }
 
 .imgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:0 10px}
+/* plan cards */
+.pcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:12px 0 4px}
+.pcard{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:6px}
+.pcard.mine{border-color:var(--ink)}
+.pcard .pname{font:400 28px/1.1 "Instrument Serif",Georgia,serif}
+.pcard .pprice{font-weight:600;font-size:20px;font-variant-numeric:tabular-nums}
+.pcard .pprice small{font-weight:400;font-size:13px;color:var(--mute);margin-left:6px}
+.pcard p{font-size:14px;color:var(--mute);flex:1}
+.pcard .btn{margin-top:6px}
+.note.ok{color:var(--up);background:#E1EFE8;border-radius:12px;padding:10px 12px}
