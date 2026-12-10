@@ -411,7 +411,7 @@ function openOrder(bid) {
     if (S.demo) return $("jMsg").textContent = "In sample mode we don't track containers.";
     $("jMsg").textContent = "Starting tracking…";
     const r = await call({ action: "track", purchase_id: bid });
-    $("jMsg").textContent = r.error ? r.error : "Tracking started. Arrival dates and port pickup deadlines now update on their own.";
+    $("jMsg").textContent = r.error ? r.error : r.status === "pending" ? "Tracking requested. We'll update this order once the shipping line confirms." : "Tracking started. Arrival dates and port pickup deadlines now update on their own.";
   };
 }
 
