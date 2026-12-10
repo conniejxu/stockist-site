@@ -364,7 +364,7 @@ function openOrder(bid) {
   <label class="f">Notes<input id="jNotes" value="${esc(j.notes ?? "")}"></label>
   ${team ? `<label class="f">Add an update<input id="jUpd" maxlength="300" placeholder="For example: cartons packed, or booked on a ship"></label>` : ""}
   ${ed ? `<label class="f" style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="jFinal" ${j.landed_final ? "checked" : ""} style="width:auto">All freight, duty, and fee bills are in, so landed cost is final</label>` : ""}
-  <div class="btns"><button class="btn" id="jSave">${team ? "Add update" : "Save"}</button>${ed ? `<button class="btn ghost" id="jLink">Copy supplier link</button>` : ""}<button class="btn ghost" id="jTrack">Track container</button>${ed ? `<button class="btn ghost" id="jCosts">Edit costs</button>` : ""}</div><div class="msg" id="jMsg"></div>
+  <div class="btns"><button class="btn" id="jSave">${team ? "Add update" : "Save"}</button>${ed ? `<button class="btn ghost" id="jLink">Copy supplier link</button>` : ""}${TRACKING_LIVE ? `<button class="btn ghost" id="jTrack">Track container</button>` : ""}${ed ? `<button class="btn ghost" id="jCosts">Edit costs</button>` : ""}</div><div class="msg" id="jMsg"></div>
   ${X.orderSummary(bid)}${X.orderBtns(bid)}
   ${ed ? `<h4>Landed cost per unit${tip("landed")}</h4>${Lc.length ? `<div class="tw"><table><tr><th>Product</th><th class="num">Units</th><th class="num">Per unit</th><th class="num">Total</th></tr>${Lc.map((x) => `<tr><td>${esc(prodName(x.product_id) || x.description || "Product")}</td><td class="num">${int(x.qty)}</td><td class="num">${usd(x.unit_cost, 2)}</td><td class="num">${usd(x.total, 2)}</td></tr>`).join("")}</table></div>` : `<div class="item">Add product lines with Edit costs to see landed cost.</div>`}
   <div class="item">Freight ${usd(extra("freight"), 2)} · Duties ${usd(extra("duty"), 2)} · Fees ${usd(extra("fees"), 2)}<small>${dEst ? `Duty estimate from your HTS codes${tip("hts")}: ${usd(dEst.total, 2)} (duty ${usd(dEst.duty, 2)}, processing fee ${usd(dEst.mpf, 2)}${dEst.hmf ? `, harbor fee ${usd(dEst.hmf, 2)}` : ""}). It's an estimate, so confirm with your broker.` : "Set HTS codes under Duties to see a duty estimate."}</small></div>` : ""}
@@ -407,7 +407,7 @@ function openOrder(bid) {
     try { await navigator.clipboard.writeText(r.url); $("jMsg").innerHTML = `Copied. Send it to your supplier${tip("supplier_link")}. It works for 120 days with no sign-in.`; }
     catch { $("jMsg").innerHTML = `Send this link to your supplier: <input value="${esc(r.url)}" readonly onclick="this.select()">`; }
   };
-  $("jTrack").onclick = async () => {
+  if ($("jTrack")) $("jTrack").onclick = async () => {
     if (S.demo) return $("jMsg").textContent = "In sample mode we don't track containers.";
     $("jMsg").textContent = "Starting tracking…";
     const r = await call({ action: "track", purchase_id: bid });

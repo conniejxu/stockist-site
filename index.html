@@ -24,7 +24,7 @@
   <section><h2>What it <i>answers</i></h2><p class="sub">The questions every brand that makes goods overseas asks each week.</p></section>
   <div class="grid">
     <div class="card"><h3>What did one unit <i>really</i> cost?</h3><p>Factory price plus freight, duties, and fees, spread across the order. It starts as an estimate and turns final when the last bill is in.</p></div>
-    <div class="card"><h3>Where is <i>everything</i>?</h3><p>Every order's stage, carton sizes, and tracking. Ocean containers update on their own, with the last free day at the port.</p></div>
+    <div class="card"><h3>Where is <i>everything</i>?</h3><p>Every order's stage, carton sizes, and tracking.<span id="trackLine" hidden> Ocean containers update on their own, with the last free day at the port.</span></p></div>
     <div class="card"><h3>What's the duty, <i>and why</i>?</h3><p>Pick an HTS code once. Each duty layer shows in plain words, with the date we last checked the rate.</p></div>
     <div class="card"><h3>When do I <i>reorder</i>?</h3><p>Days of stock left against your real lead time, so you order before you run out, not after.</p></div>
     <div class="card"><h3>Your supplier, <i>in the loop</i></h3><p>Send your factory a private link. They mark the order ready or shipped and add cartons and tracking, with no sign-in and no prices shown.</p></div>
@@ -40,7 +40,8 @@
 <footer><div class="wrap">The Supply<i>ist</i> is made by <a href="https://thedevelopist.com">The Developist</a> · <a href="mailto:hello@thesupplyist.app">hello@thesupplyist.app</a> · <a href="privacy/">Privacy</a> · <a href="terms/">Terms</a></div></footer>
 <script type="module">
 // Prices come from app/prices.js, the same numbers the web app's Plan tab uses.
-import { PRICES, PLAN_LINES, price, yearlySavesTwoMonths } from "./app/prices.js";
+import { PRICES, PLAN_LINES, TRACKING_LIVE, price, yearlySavesTwoMonths } from "./app/prices.js";
+document.getElementById("trackLine").hidden = !TRACKING_LIVE;
 const NAMES = { free: "Free", starter: "Starter", growth: "Growth", pro: "<i>Pro</i>" };
 let per = "monthly";
 function draw() {
