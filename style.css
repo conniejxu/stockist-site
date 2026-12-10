@@ -37,3 +37,12 @@ main.doc ul{padding-left:22px}
 footer{border-top:1px solid var(--line);padding:22px 0 40px;font-size:13px;color:var(--mute)}
 footer a{color:var(--mute)}
 @media (max-width:640px){header nav{gap:12px}section h2{font-size:36px}}
+/* pricing */
+#pricing{margin-top:10px}
+.per{display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;margin:18px 0 0}
+.per button{padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;font:500 14px Inter,system-ui,sans-serif}
+.per button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.per span{background:var(--accentSoft);padding:5px 12px;border-radius:999px;font-size:13px}
+.grid.plans{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin:20px 0 30px}
+.plans .amt{font-weight:600;font-size:22px;margin:2px 0 8px;font-variant-numeric:tabular-nums}
+.plans .amt small{font-weight:400;font-size:13px;color:var(--mute);margin-left:6px}
