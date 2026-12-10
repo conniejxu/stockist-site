@@ -168,7 +168,17 @@ function drawShell() {
   $("demoBar").classList.toggle("hide", !S.demo);
   $("wsPick").innerHTML = S.wss.map((w) => `<option value="${esc(w.id)}" ${w.id === S.ws ? "selected" : ""}>${esc(w.name)}</option>`).join("") + (S.demo ? "" : `<option value="__new">Add a brand…</option>`);
   $("wsPick").onchange = async (e) => {
-    if (e.target.value === "__new") { $("wsName").value = ""; show("newws"); return; }
+    if (e.target.value === "__new") {
+      // Free, Starter, and Growth run one brand. With Pro on any brand you own, you can add more, and Pro covers them all.
+      const owned = S.wss.filter((w) => w.role === "owner");
+      if (owned.length && !owned.some((w) => w.plan === "pro")) {
+        e.target.value = S.ws;
+        openDrawer(`<div class="evtop"><div><h3>All your brands, <i>one plan</i></h3><div class="evsum">Running more than one brand comes with Pro, which covers all your brands. ${esc(W()?.name ?? "Your brand")} is on the ${PLAN_NAME[W()?.plan] ?? "Free"} plan.</div></div>${xBtn}</div><div class="btns"><button class="btn" id="toPro">See Pro</button></div>`);
+        $("toPro").onclick = () => { closeDrawer(); S.view = "settings"; localStorage.setItem("st.view", "settings"); drawShell(); draw(); };
+        return;
+      }
+      $("wsName").value = ""; show("newws"); return;
+    }
     S.ws = e.target.value; localStorage.setItem("st.ws", S.ws); drawShell(); $("view").innerHTML = `<div class="empty">Loading…</div>`; await load(); draw();
   };
   const w = W();
@@ -593,7 +603,7 @@ const PLANS = [
   ...(TRACKING_LIVE ? [["Container tracking", "", "", "yes", "yes"]] : []),
   ["Shipping compare", "", "", "yes", "yes"],
   ["Order and bill reads", "10 a month", "10 a month", "200 a month", "200 a month"],
-  ["Several brands", "", "", "", "yes"],
+  ["Brands", "1 brand", "1 brand", "1 brand", "All your brands, one plan"],
   ["Team seats", "", "", "", "yes"],
 ];
 const PAID = ["starter", "growth", "pro"];
@@ -613,7 +623,7 @@ function planCards(w) {
     <div class="pprice">${price(PRICES[k][per])}<small>${unit}</small></div><p>${esc(PLAN_LINES[k])}</p>
     ${choose && w.plan !== k ? `<button class="btn ${k === "growth" ? "" : "ghost"}" data-choose="${k}">Choose</button>` : ""}</div>`).join("");
   return `${thanks}<div class="seg" id="plPer"><button data-per="monthly" class="${per === "monthly" ? "on" : ""}">Monthly</button><button data-per="yearly" class="${per === "yearly" ? "on" : ""}">Yearly</button>${yearlySavesTwoMonths() ? `<span class="pill ${per === "yearly" ? "up" : ""}" style="align-self:center">2 months free</span>` : ""}</div>
-  <div class="pcards">${cards}</div>${how}<div class="msg" id="plMsg"></div>
+  <div class="pcards">${cards}</div><p class="note">Starter and Growth are for one brand. Pro covers every brand you own.</p>${how}<div class="msg" id="plMsg"></div>
   ${choose ? `<p class="note">Plans renew automatically until canceled. Cancel anytime under Manage billing. The Free plan stays free.</p>` : ""}`;
 }
 const SUITE = [
@@ -745,7 +755,7 @@ const WHATS_NEW = [
   { v: "1.2", items: [
     "Paid plans are here: Starter, Growth, and Pro, billed monthly or yearly. Choose one under Plan and settings. The Free plan stays free.",
     "Growth and Pro follow unlimited open orders, add shipping compare, and read 200 orders and bills a month.",
-    "Pro runs several brands and adds team seats, with costs kept to owners and admins.",
+    "All your brands, one plan: one Pro plan covers every brand you own, and adds team seats with costs kept to owners and admins.",
   ] },
   { v: "1.1", items: [
     "Sourcing: compare factory quotes side by side, and track samples from asked for to approved.",

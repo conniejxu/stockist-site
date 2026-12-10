@@ -15,7 +15,7 @@ export const PLAN_LINES = {
   starter: "10 open orders at a time.",
   growth: TRACKING_LIVE ? "Unlimited open orders, container tracking, shipping compare, and 200 order and bill reads a month."
     : "Unlimited open orders, shipping compare, and 200 order and bill reads a month.",
-  pro: "Everything in Growth, plus several brands and team seats.",
+  pro: "All your brands, one plan. Everything in Growth, plus team seats.",
 };
 export const price = (n) => "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // "2 months free" only shows when a year costs about ten months on every plan.
