@@ -652,6 +652,7 @@ function vSettings() {
     ${S.members.map((m) => `<div class="item">${m.user_id === S.user?.id ? "You" : "Teammate"} · ${myRole[m.role]}${w.role === "owner" && m.user_id !== S.user?.id ? ` <button class="link" data-rm="${esc(m.user_id)}">Remove</button>` : ""}</div>`).join("")}
     ${S.invites.map((i) => `<div class="item">${esc(i.email)} · ${myRole[i.role]}<small>Invited, joins at first sign-in</small></div>`).join("")}
     <div class="row2"><input id="invEm" type="email" placeholder="Their email"><select id="invRole"><option value="team">Team: follows orders, adds updates</option><option value="admin">Admin: also sees and edits costs</option></select></div><div class="btns"><button class="btn ghost" id="invGo">Invite</button></div><div class="msg" id="invMsg"></div></div>` : ""}
+  ${canEdit() && !S.demo ? `<div class="card"><b>Brand name</b><input id="wsRename" maxlength="80" value="${esc(w.name)}" aria-label="Brand name" style="margin-top:10px"><div class="btns"><button class="btn ghost" id="wsRenameGo">Save name</button></div><div class="msg" id="wsRenameMsg"></div></div>` : ""}
   <div class="card"><b>More from us</b><div class="suite" style="margin-top:10px">${SUITE.map(([n, l, u, t]) => `<a href="${u}" target="_blank" rel="noopener"><b>${esc(n)}${t ? tip(t) : ""}</b><span>${esc(l)}</span></a>`).join("")}</div></div>
   ${S.demo ? "" : `<div class="card"><b>Your account</b>
     <div class="item">Two-step sign-in<small id="mfaState">Checking…</small></div>
@@ -671,6 +672,14 @@ function wireSettings() {
   $("view").querySelectorAll("[data-choose]").forEach((el) => el.onclick = () => go(el, { action: "checkout", plan: el.dataset.choose, period: S.period }));
   if ($("plManage")) $("plManage").onclick = () => go($("plManage"), { action: "portal" });
   if ($("delAcct")) { $("delAcct").onclick = openDeleteAccount; $("mfaAdd").onclick = openMfaEnroll; $("mfaDel").onclick = openMfaRemove; drawMfaState(); }
+  if ($("wsRenameGo")) $("wsRenameGo").onclick = async () => {
+    const btn = $("wsRenameGo"); btn.disabled = true; $("wsRenameMsg").textContent = "";
+    const r = await call({ action: "workspace_rename", workspace_id: S.ws, name: $("wsRename").value });
+    btn.disabled = false;
+    if (r.error) return $("wsRenameMsg").textContent = r.error;
+    const w = S.wss.find((x) => x.id === S.ws); if (w) w.name = r.name;
+    drawShell(); draw(); $("wsRenameMsg").textContent = "Saved.";
+  };
   if ($("signOut")) $("signOut").onclick = async () => { await sb.auth.signOut(); localStorage.removeItem("st.ws"); location.reload(); };
   if ($("invGo")) $("invGo").onclick = async () => { const r = await call({ action: "invite", workspace_id: S.ws, email: $("invEm").value, role: $("invRole").value }); $("invMsg").textContent = r.error ?? r.note; if (!r.error) { await load(); draw(); } };
   $("view").querySelectorAll("[data-rm]").forEach((el) => el.onclick = async () => { if (!confirm("Remove this person from the brand?")) return; const r = await call({ action: "member_remove", workspace_id: S.ws, user_id: el.dataset.rm }); if (r.error) return alert(r.error); await load(); draw(); });
