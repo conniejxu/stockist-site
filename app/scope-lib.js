@@ -1,4 +1,4 @@
-// The Stockist, broader scope: pure helpers (no DOM, no network). Tested in test/scope-lib.test.mjs.
+// The Supplyist, broader scope: pure helpers (no DOM, no network). Tested in test/scope-lib.test.mjs.
 const n = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
 const r2 = (x) => Math.round(x * 100) / 100;
 const dayMs = 864e5;
@@ -38,6 +38,16 @@ export function seasonalPace(base, season, day) {
   const m = new Date(day + "T00:00:00Z").getUTCMonth();
   const f = Array.isArray(season) && season.length === 12 ? n(season[m]) || 1 : 1;
   return base * f;
+}
+
+// Stock for a product you count by hand: your count, less what sells each day since, plus what arrived since.
+// arrivals: [{day, units}]. Sales can't take stock below zero before a delivery lands.
+export function typedStock({ count = 0, countedOn, arrivals = [], dailyPace = 0, today }) {
+  const days = (a, b) => Math.max(0, (Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / dayMs);
+  let stock = Math.max(0, n(count)), at = countedOn;
+  const list = arrivals.map((a) => ({ day: a.day < countedOn ? countedOn : a.day > today ? today : a.day, units: Math.max(0, n(a.units)) })).sort((a, b) => a.day.localeCompare(b.day));
+  for (const a of list) { stock = Math.max(0, stock - n(dailyPace) * days(at, a.day)) + a.units; at = a.day; }
+  return Math.round(Math.max(0, stock - n(dailyPace) * days(at, today)));
 }
 
 // Smarter reorder: lead time + safety, seasonality over the cover window, launch mode, MOQ, and case packs.

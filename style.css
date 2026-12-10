@@ -1,4 +1,4 @@
-:root{--bg:#F5F1EA;--card:#FFFDF9;--ink:#2E3236;--mute:#6B6875;--line:#E5DED2;--kraft:#B97A3E;--kraftSoft:#F4E6D4}
+:root{--bg:#F5F1EA;--card:#FFFDF9;--ink:#2E3236;--mute:#6B6875;--line:#E5DED2;--kraft:#B97A3E;--accent:#2E3236;--accentSoft:#ECE6DA}
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--bg);color:var(--ink);font:400 16px/1.6 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 h1,h2,h3{font-family:"Instrument Serif",Georgia,serif;font-weight:400;letter-spacing:-.01em;text-wrap:balance}
@@ -17,7 +17,7 @@ header nav a{text-decoration:none;color:var(--mute)}
 .hero h1{font-size:clamp(46px,7vw,82px);line-height:1.02;max-width:880px;margin:0 auto 18px}
 .hero p{max-width:620px;margin:0 auto 26px;color:var(--mute);font-size:18px}
 .hero .btns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
-.free{display:inline-block;margin-top:18px;background:var(--kraftSoft);padding:8px 14px;border-radius:999px;font-size:14px}
+.free{display:inline-block;margin-top:18px;background:var(--accentSoft);padding:8px 14px;border-radius:999px;font-size:14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin:30px 0 50px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px}
 .card h3{font-size:28px;line-height:1.1;margin-bottom:6px}
