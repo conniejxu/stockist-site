@@ -31,8 +31,8 @@ const PLAN_NAME = { free: "Free", starter: "Starter", growth: "Growth", pro: "Pr
 
 // ---------- info tips: every other app we name, and every term a new brand may not know ----------
 const TIPS = {
-  channels: ["Sales channels", "Each place you sell. A Shopify store syncs on its own, and you can connect more than one. Live connections for Etsy, Amazon, and Faire are on the way; until then, upload a report whenever you like."],
-  reports: ["Sales reports", "Live connections for Etsy, Amazon, and Faire are on the way; until then, upload a report whenever you like. A newer report replaces the last one for that channel."],
+  channels: ["Sales channels", "Each place you sell. A Shopify store syncs on its own, and you can connect more than one. For Etsy, Amazon, and Faire, upload a sales report whenever you like."],
+  reports: ["Sales reports", "For Etsy, Amazon, and Faire, upload a sales report whenever you like. A newer report replaces the last one for that channel."],
   count_stock: ["Counting stock", "Turn this on for a channel that holds stock of its own, like Amazon FBA. In stock is the total across the channels you count. Leave it off when the units are already counted in another channel."],
   alibaba: ["Alibaba orders", "Alibaba doesn't let apps read your orders. Upload the Trade Assurance order PDF, a screenshot of the order page, or paste the order email, and we read it into a draft for you to check."],
   score: ["Supplier score", "Out of 100, from quality checks passed, defect rate, shipping on time, and sample ratings. Blank until there is something to score."],
@@ -188,7 +188,7 @@ const NAV = [
   ["orders", "Orders", [["orders", "Orders"]]],
   ["stock", "Stock", [["stock", "Reorders"], ["products", "Products"], ["wholesale", "Sales"]]],
   ["suppliers", "Suppliers", [["people", "Partners"], ["sourcing", "Quotes and samples"], ["qc", "Quality checks"]]],
-  ["plan", "Plan", [["tools", "Tools"], ["settings", "Plan and settings"]]],
+  ["plan", "Plan", [["settings", "Plan and settings"], ["tools", "Tools"]]],
 ];
 const VIEWS = ["orders", "stock", "products", "wholesale", "people", "sourcing", "qc", "cash", "duties", "ship", "pl", "settings", "import"];
 const isTool = (v) => TOOLS.some(([k]) => k === v);
@@ -405,7 +405,7 @@ function vOrders() {
   const units = onWay.reduce((a, b) => a + unitsOf(b.id), 0);
   const value = onWay.reduce((a, b) => a + landedFor(b.id).reduce((x, y) => x + y.total, 0), 0);
   const nextDue = onWay.map((b) => jOf(b.id).eta).filter(Boolean).sort()[0];
-  const head = `<h2 class="sec">Your <i>orders</i></h2><p class="sub">Every supplier order, from the factory to your shelf. Tap one to update where it is, its sizes, and its tracking.</p>${X.needsYou()}
+  const head = `<h2 class="sec">Your <i>orders</i></h2><p class="sub">Every supplier order, from the factory to your shelf. Tap one to update where it is, its sizes, and its shipping details.</p>${X.needsYou()}
   <div class="kpis"><div class="kpi"><b>${int(onWay.length)}</b><span>On the way${tip("open")}</span></div><div class="kpi"><b>${int(units)}</b><span>Units on the way</span></div>${canEdit() ? `<div class="kpi"><b>${usd(value)}</b><span>Landed value${tip("landed")}</span></div>` : ""}<div class="kpi"><b>${nextDue ? fmtDay(nextDue) : "None"}</b><span>Next arrival</span></div></div>
   ${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addOrder">Add a supplier order</button><button class="btn ghost" id="impOrders">Import orders</button><button class="btn ghost" id="aliOrder">Add an Alibaba order</button>${tip("alibaba")}</div>` : ""}`;
   if (!L.length) return head + `<div class="card empty"><h3>No orders <i>yet</i></h3>Add your first supplier order with what you bought and what you paid. Freight and duties can come later.</div>`;

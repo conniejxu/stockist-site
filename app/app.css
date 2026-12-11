@@ -128,7 +128,7 @@ td small{display:block;color:var(--mute)}
 
 .foot{max-width:1100px;margin:24px auto 0;padding:0 20px;font-size:12px;color:var(--mute)}
 .foot a{color:var(--mute)}
-@media (max-width:640px){.row2{grid-template-columns:1fr}.gate h1{font-size:46px}h2.sec{font-size:30px}.word{font-size:22px}.ws select{max-width:130px}}
+@media (max-width:640px){.row2{grid-template-columns:1fr}.gate h1{font-size:46px}h2.sec{font-size:30px}.word{font-size:22px}.ws select{max-width:min(48vw,200px);text-overflow:ellipsis}}
 @media (max-width:640px){
   table.rt tr:first-child{display:none}
   table.rt tr{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:10px 0;border-bottom:1px solid var(--line)}
@@ -168,3 +168,5 @@ button.chrow:hover{background:#FBF8F2}
 .chk1{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px;margin-top:16px}
 .chk1 input{width:auto;margin:0}
 @media (max-width:640px){.plans{font-size:12px;table-layout:fixed}.plans th,.plans td{padding:8px 2px}.plans th:first-child,.plans td:first-child{width:24%}.plans .pill{padding:2px 6px;font-size:11px}}
+/* a drawer title that is someone's own name (a supplier, a product) reads better in sans than in upright serif */
+.evtop h3:not(:has(i)){font:600 22px/1.2 Inter,system-ui,sans-serif;letter-spacing:-.01em}
