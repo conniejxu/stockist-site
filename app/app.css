@@ -167,3 +167,4 @@ button.chrow:hover{background:#FBF8F2}
 .chs .btns{margin-top:12px}
 .chk1{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px;margin-top:16px}
 .chk1 input{width:auto;margin:0}
+@media (max-width:640px){.plans{font-size:12px;table-layout:fixed}.plans th,.plans td{padding:8px 2px}.plans th:first-child,.plans td:first-child{width:24%}.plans .pill{padding:2px 6px;font-size:11px}}
