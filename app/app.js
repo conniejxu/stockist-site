@@ -170,7 +170,7 @@ $("mfaGo").onclick = async () => {
   $("mfaMsg").textContent = ""; await afterSignIn();
 };
 $("mfaCode").onkeydown = (e) => { if (e.key === "Enter") $("mfaGo").click(); };
-$("mfaOut").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+$("mfaOut").onclick = async () => { await sb.auth.signOut({ scope: "local" }); location.reload(); };
 $("back").onclick = () => { $("siCode").classList.add("hide"); $("siEmail").classList.remove("hide"); $("siMsg").textContent = ""; };
 $("wsMake").onclick = async () => {
   $("wsMake").disabled = true; $("wsMsg").textContent = "";
@@ -878,7 +878,7 @@ function wireSettings() {
     const w = S.wss.find((x) => x.id === S.ws); if (w) w.name = r.name;
     drawShell(); draw(); $("wsRenameMsg").textContent = "Saved.";
   };
-  if ($("signOut")) $("signOut").onclick = async () => { await sb.auth.signOut(); localStorage.removeItem("st.ws"); location.reload(); };
+  if ($("signOut")) $("signOut").onclick = async () => { await sb.auth.signOut({ scope: "local" }); localStorage.removeItem("st.ws"); location.reload(); };
   if ($("invGo")) $("invGo").onclick = async () => { const r = await call({ action: "invite", workspace_id: S.ws, email: $("invEm").value, role: $("invRole").value }); $("invMsg").textContent = r.error ?? r.note; if (!r.error) { await load(); draw(); } };
   $("view").querySelectorAll("[data-rm]").forEach((el) => el.onclick = async () => { if (!confirm("Remove this person from the brand?")) return; const r = await call({ action: "member_remove", workspace_id: S.ws, user_id: el.dataset.rm }); if (r.error) return alert(r.error); await load(); draw(); });
 }
