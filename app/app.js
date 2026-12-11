@@ -31,6 +31,8 @@ const PLAN_NAME = { free: "Free", starter: "Starter", growth: "Growth", pro: "Pr
 
 // ---------- info tips: every other app we name, and every term a new brand may not know ----------
 const TIPS = {
+  pace: ["Sales pace", "How many you sell a month. For a connected store we look at up to 90 days, count the last four weeks double so a recent change shows sooner, and leave out days you were sold out, since those say nothing about demand. For report channels and typed numbers it's the plain average."],
+  forecast: ["How the forecast did", "At the start of each month we note what we expect each product to sell. When the month ends we compare that with what sold, so you can see how far to trust the numbers."],
   channels: ["Sales channels", "Each place you sell. A Shopify store syncs on its own, and you can connect more than one. For Etsy, Amazon, and Faire, upload a sales report whenever you like."],
   reports: ["Sales reports", "For Etsy, Amazon, and Faire, upload a sales report whenever you like. A newer report replaces the last one for that channel."],
   count_stock: ["Counting stock", "Turn this on for a channel that holds stock of its own, like Amazon FBA. In stock is the total across the channels you count. Leave it off when the units are already counted in another channel."],
