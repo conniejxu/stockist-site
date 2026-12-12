@@ -17,7 +17,7 @@
   var data = {}, ALL = [];
   var MILES = /^en-(US|GB|LR|MM)$/i.test(navigator.language || 'en-US');
   var STYLES = { light: 'positron', color: 'liberty', bright: 'bright', dark: 'dark', fiord: 'fiord' };
-  var SHAPES = { marker: 1, ring: 1, diamond: 1, square: 1, heart: 1, star: 1 };
+  var SHAPES = { badge: 1, marker: 1, ring: 1, diamond: 1, square: 1, heart: 1, star: 1 };
   // Map label fonts. The tile server only has Noto Sans, so the others come from the app's own glyph files.
   var GLYPHS = String(root.getAttribute('data-glyphs') || 'https://conniejxu.github.io/thestockist-admin/glyphs/{fontstack}/{range}.pbf');
   var MAPFONTS = { 'instrument-sans': 1, jost: 1, 'dm-sans': 1, montserrat: 1, 'josefin-sans': 1, inter: 1, 'instrument-serif': 1, 'cormorant-garamond': 1, 'playfair-display': 1, lora: 1, 'libre-baskerville': 1 };
@@ -25,10 +25,10 @@
   var HOME = '';
 
   var WANTMAP = !/\bstk--list-only\b/.test(root.className);
-  var state = { q: '', kind: 'all', tag: '', here: null, near: null, radius: 0, picked: null };
+  var state = { q: '', kind: 'all', tag: '', place: '', here: null, near: null, radius: 0, picked: null };
   var BASE = String(root.getAttribute('data-src') || '').replace(/\/data\.json.*$/, '');
   var placeCache = {}, radiusEl = null, sawView = false, searchTimer = null;
-  var map = null, mapReady = false, listEl, countEl, statusEl, inputEl, jumpEl, worldEl;
+  var map = null, mapReady = false, listEl, countEl, statusEl, inputEl, placeEl;
 
   function h(tag, attrs) {
     var el = document.createElement(tag);
@@ -99,12 +99,14 @@
   }
   function origin() { return state.here || (state.near && state.near.q === state.q ? state.near : null); }
 
+  function groupOf(s) { return s.country === HOME || !s.country ? (s.region || s.country || '') : s.country; }
   function matches() {
     var words = fold(state.q).split(' ').filter(Boolean), from = origin();
     var out = ALL.filter(function (s) {
       if (state.kind === 'shop' && s.kind !== 'shop') return false;
       if (state.kind === 'online' && !(s.kind === 'online' || s.online)) return false;
       if (state.tag && !(s.tags || []).some(function (x) { return x.toLowerCase() === state.tag; })) return false;
+      if (state.place && groupOf(s) !== state.place) return false;
       if (from && !state.here) return true; // sorted by distance from the place typed, not matched by its letters
       var t = hay(s);
       return words.every(function (w) { return t.indexOf(' ' + w) !== -1; });
@@ -164,60 +166,21 @@
     } else if (origin() || state.q) {
       add(listEl, rows.map(card));
     } else {
-      var group = null, firsts = {}, groups = 0;
+      var group = null;
       rows.forEach(function (s) {
-        var home = s.country === HOME || !s.country;
-        var g = home ? (s.region || s.country || '') : s.country;
+        var g = groupOf(s);
         if (g !== group) {
           group = g;
-          if (g && on('show_groups')) {
-            var L = home ? fold(g).charAt(0).toUpperCase() : 'world', li = h('li', { class: 'stk-group' }, h('h3', { text: g }));
-            if (/^([A-Z]|world)$/.test(L) && !firsts[L]) { firsts[L] = true; li.setAttribute('data-letter', L); }
-            groups++;
-            add(listEl, li);
-          }
+          if (g && on('show_groups')) add(listEl, h('li', { class: 'stk-group' }, h('h3', { text: g })));
         }
         add(listEl, card(s));
       });
     }
-    letters(groups >= 8 && !origin() && !state.q ? firsts : null);
     if (radiusEl) radiusEl.hidden = !origin();
     drawPins(rows);
     return rows;
   }
 
-  // ----- A to Z bar: shows when the list has 8 or more group headings; jumps to the first one per letter -----
-  function letters(firsts) {
-    if (!jumpEl) return;
-    jumpEl.innerHTML = '';
-    jumpEl.hidden = !firsts;
-    worldEl.hidden = !(firsts && firsts.world);
-    if (!firsts) return;
-    var n = 0;
-    'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach(function (L) {
-      if (!firsts[L]) return;
-      n++;
-      add(jumpEl, h('button', { type: 'button', class: 'stk-az', 'aria-label': 'Jump to ' + L, onclick: function () { jump(L); } }, L));
-    });
-    perRow(n);
-  }
-  // Even rows: the most letters that fit, split so no row is left with a straggler.
-  function perRow(n) {
-    if (!jumpEl) return;
-    n = n || jumpEl.children.length;
-    if (!n) return;
-    var w = jumpEl.clientWidth || 340, max = Math.max(4, Math.floor((w + 6) / 44)), cols = 0, c;
-    for (c = Math.min(max, n); c >= Math.ceil(max / 2); c--) if (n % c === 0) { cols = c; break; }
-    if (!cols) cols = Math.ceil(n / Math.ceil(n / max));
-    jumpEl.style.setProperty('--az-cols', cols);
-  }
-  function jump(L) {
-    var g = listEl.querySelector('.stk-group[data-letter="' + L + '"]');
-    if (!g) return;
-    var head = document.querySelector('.shopify-section-header-sticky, .section-header, header.header, sticky-header');
-    var off = head ? Math.max(0, Math.min(head.getBoundingClientRect().bottom, 140)) : 0;
-    window.scrollTo({ top: g.getBoundingClientRect().top + window.pageYOffset - off - 12, behavior: 'smooth' });
-  }
   // MapLibre opens the compact credits on load; start them folded into the (i) button. Tapping (i) still opens them.
   function foldCredits(m) {
     var done = false;
@@ -274,7 +237,7 @@
 
   function update() {
     var rows = render();
-    fit(rows, !state.q && !origin() && state.kind === 'all' && !state.tag);
+    fit(rows, !state.q && !origin() && state.kind === 'all' && !state.tag && !state.place);
     var q = state.q;
     clearTimeout(searchTimer);
     if (!q || state.here) return;
@@ -293,7 +256,7 @@
     });
   }
   function reset() {
-    state.q = ''; state.kind = 'all'; state.tag = ''; state.here = null; state.near = null; state.radius = 0; state.picked = null;
+    state.q = ''; state.kind = 'all'; state.tag = ''; state.place = ''; if (placeEl) { placeEl.value = ''; placeEl.parentNode.classList.remove('is-on'); } state.here = null; state.near = null; state.radius = 0; state.picked = null;
     if (radiusEl) radiusEl.querySelector('select').value = '0';
     inputEl.value = '';
     setChips(); statusEl.textContent = ''; update();
@@ -404,9 +367,18 @@
     });
     statusEl = h('p', { class: 'stk-status', role: 'status' });
     countEl = h('p', { class: 'stk-count' });
-    jumpEl = h('nav', { class: 'stk-jump', hidden: true, 'aria-label': 'Jump to a letter' });
-    window.addEventListener('resize', function () { perRow(); });
-    worldEl = h('button', { type: 'button', class: 'stk-link stk-world', hidden: true, onclick: function () { jump('world'); } }, 'Other countries');
+    // Place filter: a menu of the states (or regions) and countries in the list, shown once there are a few.
+    var homeG = {}, awayG = {};
+    ALL.forEach(function (s) { var g = groupOf(s); if (g) ((s.country === HOME || !s.country) ? homeG : awayG)[g] = true; });
+    var nPlaces = Object.keys(homeG).length + Object.keys(awayG).length;
+    if (on('show_place_filter') && nPlaces >= 3) {
+      var optsOf = function (o) { return Object.keys(o).sort().map(function (g) { return h('option', { value: g }, g); }); };
+      var away = Object.keys(awayG).length && Object.keys(homeG).length;
+      placeEl = h('select', { class: 'stk-place', 'aria-label': 'Filter by place', onchange: function () { state.place = placeEl.value; placeEl.parentNode.classList.toggle('is-on', !!state.place); state.picked = null; update(); } },
+        h('option', { value: '' }, opt('t-all-places', HOME === 'United States' ? 'All states' : 'All places')),
+        away ? h('optgroup', { label: HOME || 'Home' }, optsOf(homeG)) : optsOf(homeG),
+        away ? h('optgroup', { label: 'Other countries' }, optsOf(awayG)) : optsOf(awayG));
+    }
     listEl = h('ul', { class: 'stk-list' });
     var hasShop = ALL.some(function (s) { return s.kind === 'shop'; });
     var hasOnline = ALL.some(function (s) { return s.kind === 'online' || s.online; });
@@ -442,12 +414,12 @@
       hero,
       h('div', { class: 'stk-tools' },
         searchForm.childNodes.length ? searchForm : null,
-        chips.length ? h('div', { class: 'stk-chips', role: 'group', 'aria-label': 'Kind of ' + ONE }, chips) : null,
+        chips.length || placeEl ? h('div', { class: 'stk-chips', role: 'group', 'aria-label': 'Filter ' + MANY }, chips, placeEl ? h('label', { class: 'stk-placewrap' }, placeEl) : null) : null,
         tagChips.length ? h('div', { class: 'stk-chips stk-chips--tags', role: 'group', 'aria-label': 'Filters' }, tagChips) : null,
         radiusEl,
         statusEl),
       h('div', { class: 'stk-body' },
-        h('div', { class: 'stk-results' }, h('div', { class: 'stk-counthead' }, countEl, worldEl), jumpEl, listEl),
+        h('div', { class: 'stk-results' }, countEl, listEl),
         mapEl),
       data.apply && on('show_apply') && BASE ? applyBox() : null
     ]);
@@ -494,7 +466,28 @@
     });
   }
   // Markers drawn in the store's colors, so no image file is needed.
-  function marker(shape, fill, ring) {
+  // A small symbol inside the pin: paw, heart, star, dot, or a letter or two.
+  function symbol(x, sym, color, cy, scale) {
+    x.save(); x.fillStyle = color; x.translate(24, cy); x.scale(scale, scale);
+    if (sym === 'paw') {
+      x.beginPath(); x.ellipse(0, 3.2, 6.6, 5.4, 0, 0, Math.PI * 2); x.fill();
+      [[-6.6, -3.2, 2, 2.5], [-2.4, -7, 2, 2.6], [2.4, -7, 2, 2.6], [6.6, -3.2, 2, 2.5]].forEach(function (t) { x.beginPath(); x.ellipse(t[0], t[1], t[2], t[3], 0, 0, Math.PI * 2); x.fill(); });
+    } else if (sym === 'heart') {
+      x.beginPath(); x.moveTo(0, 7.5); x.bezierCurveTo(-9, 1.5, -8.5, -7.5, -3.6, -7.5); x.bezierCurveTo(-1.6, -7.5, -.4, -6, 0, -4.6);
+      x.bezierCurveTo(.4, -6, 1.6, -7.5, 3.6, -7.5); x.bezierCurveTo(8.5, -7.5, 9, 1.5, 0, 7.5); x.fill();
+    } else if (sym === 'star') {
+      x.beginPath(); for (var i = 0; i < 10; i++) { var r = i % 2 ? 3.6 : 8.4, a = -Math.PI / 2 + i * Math.PI / 5; x[i ? 'lineTo' : 'moveTo'](r * Math.cos(a), r * Math.sin(a)); } x.closePath(); x.fill();
+    } else if (sym === 'dot') {
+      x.beginPath(); x.arc(0, 0, 4.6, 0, Math.PI * 2); x.fill();
+    } else if (sym === 'letter') {
+      var txt = String(opt('pin-letter', '') || (data.store || '').replace(/^the\s+/i, '').charAt(0) || '').slice(0, 2);
+      var fam = (getComputedStyle(root).getPropertyValue('--stk-head-font') || '').trim();
+      if (!fam || fam === 'inherit') fam = getComputedStyle(root).fontFamily || 'Georgia, serif';
+      x.font = (txt.length > 1 ? 13 : 17) + 'px ' + fam; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, 0, 1);
+    }
+    x.restore();
+  }
+  function marker(shape, fill, ring, sym, symColor) {
     var pinShape = shape === 'marker', w = 48, hgt = pinShape ? 64 : 48, cv = document.createElement('canvas');
     cv.width = w; cv.height = hgt;
     var x = cv.getContext('2d'), i;
@@ -504,6 +497,8 @@
       x.moveTo(24, 61); x.bezierCurveTo(17, 48, 4, 40, 4, 24); x.arc(24, 24, 20, Math.PI, 0, false); x.bezierCurveTo(44, 40, 31, 48, 24, 61);
     } else if (shape === 'ring') {
       x.arc(24, 24, 15, 0, Math.PI * 2);
+    } else if (shape === 'badge') {
+      x.arc(24, 24, 20, 0, Math.PI * 2);
     } else if (shape === 'diamond') {
       x.moveTo(24, 5); x.lineTo(43, 24); x.lineTo(24, 43); x.lineTo(5, 24);
     } else if (shape === 'square') {
@@ -521,7 +516,9 @@
     x.closePath();
     if (shape === 'ring') { x.lineWidth = 11; x.strokeStyle = ring; x.stroke(); x.lineWidth = 6; x.strokeStyle = fill; x.stroke(); }
     else { x.fill(); x.stroke(); }
-    if (pinShape) { x.beginPath(); x.arc(24, 24, 7, 0, Math.PI * 2); x.fillStyle = ring; x.fill(); }
+    var sy = sym && sym !== 'none' ? sym : '';
+    if (pinShape && !sy) { x.beginPath(); x.arc(24, 24, 7, 0, Math.PI * 2); x.fillStyle = ring; x.fill(); }
+    if (sy && shape !== 'ring') symbol(x, sy, symColor || ring, shape === 'star' ? 26 : 24, shape === 'star' ? 0.62 : shape === 'heart' ? 0.8 : 1);
     return x.getImageData(0, 0, w, hgt);
   }
   // Detail: "simple" keeps place names only, "bare" hides every label.
@@ -629,6 +626,7 @@
     var pin = opt('pin', ink), ring = opt('pin-ring', '#fff'), cluster = opt('cluster', pin), clusterText = opt('cluster-text', '#fff');
     var size = Math.min(14, Math.max(5, Number(opt('pin-size', 7)) || 7));
     var kind = String(opt('pin-style', 'dot')), want = String(cfg.map_style || root.getAttribute('data-map') || 'light');
+    if (kind === 'dot' && String(opt('pin-symbol', 'none')) !== 'none') kind = 'badge';
     var style = data.map_style || 'https://tiles.openfreemap.org/styles/' + (STYLES[want] || 'positron');
     try {
       map = new gl.Map({ container: root._stkMapEl, style: style, center: [-96, 38.5], zoom: 2.6, attributionControl: { compact: true }, cooperativeGestures: true });
@@ -682,7 +680,8 @@
       try { tune(); } catch (e) {}
       var img = String(opt('pin-image', ''));
       if (SHAPES[kind]) {
-        try { map.addImage('stk-pin', marker(kind, pin, ring), { pixelRatio: 2 }); map.addImage('stk-pin-on', marker(kind, accent, ring), { pixelRatio: 2 }); layers(true); }
+        try { var sym = String(opt('pin-symbol', 'none')), symC = opt('pin-symbol-color', ring);
+          map.addImage('stk-pin', marker(kind, pin, ring, sym, symC), { pixelRatio: 2 }); map.addImage('stk-pin-on', marker(kind, accent, ring, sym, symC), { pixelRatio: 2 }); layers(true); }
         catch (e) { layers(false); }
       } else if (kind === 'image' && img) {
         Promise.resolve(map.loadImage(img)).then(function (r) { map.addImage('stk-pin', r.data || r, { pixelRatio: 3 }); layers(true); })

@@ -118,11 +118,10 @@ button.stk-name:hover{text-decoration:underline;text-underline-offset:4px}
 .stk--signature .stk-pill{letter-spacing:.04em;font-weight:500}
 .stk--signature.stk--plain .stk-eyebrow,.stk--signature.stk--plain h3,.stk--signature.stk--plain .stk-btn{letter-spacing:normal;font-size:.94em}
 
-.stk-counthead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:18px}
-.stk-counthead .stk-count{margin-bottom:0!important}
-.stk-world{font-size:14px;white-space:nowrap}
-.stk-world[hidden],.stk-jump[hidden]{display:none}
-.stk-jump{--az-cols:8;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:-4px 0 12px}
-.stk-az{flex:0 0 calc((100% - (var(--az-cols) - 1) * 6px) / var(--az-cols));max-width:64px;min-width:0;box-sizing:border-box;height:38px;display:flex;align-items:center;justify-content:center;font:inherit;font-size:15px;letter-spacing:.04em;color:var(--stk-ink);background:var(--stk-field,#fff);border:1px solid color-mix(in srgb,var(--stk-ink) 16%,transparent);border-radius:var(--stk-radius,999px);padding:0;cursor:pointer}
-button.stk-az:hover{background:var(--stk-soft)}
-.stk-az:focus-visible{outline:2px solid var(--stk-accent);outline-offset:-2px}
+
+.stk-placewrap{position:relative;display:inline-flex;margin:0}
+.stk-placewrap::after{content:"";position:absolute;right:16px;top:50%;width:6px;height:6px;border-right:1.5px solid var(--stk-ink);border-bottom:1.5px solid var(--stk-ink);transform:translateY(-70%) rotate(45deg);pointer-events:none}
+.stk-place{font:inherit;font-size:15px;padding:9px 40px 9px 18px;min-height:42px;border:1px solid var(--stk-line);background:var(--stk-field);color:var(--stk-ink);border-radius:var(--stk-radius);cursor:pointer;-webkit-appearance:none;appearance:none;width:auto;max-width:100%;margin:0;box-shadow:none}
+.stk-placewrap.is-on .stk-place{background:var(--stk-btn);border-color:var(--stk-btn);color:var(--stk-btn-ink)}
+.stk-placewrap.is-on::after{border-color:var(--stk-btn-ink)}
+.stk-place:focus-visible{outline:2px solid var(--stk-accent);outline-offset:2px}
