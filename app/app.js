@@ -85,7 +85,7 @@ async function call(body) {
 // Checkout and the billing portal (Stripe), through the supplyist-stripe function. The plan itself only ever changes on the server.
 async function billing(body) {
   const { data: { session } } = await sb.auth.getSession();
-  return fetch(BILLING_FN, { method: "POST", headers: { "content-type": "application/json", apikey: KEY, authorization: "Bearer " + (session?.access_token ?? "") }, body: JSON.stringify(body) })
+  return fetch(BILLING_FN, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + (session?.access_token ?? "") }, body: JSON.stringify(body) })
     .then((r) => r.json().catch(() => ({ error: "That didn't work just now. Try again in a moment." }))).catch(() => ({ error: "Network problem. Try again." }));
 }
 // Reads each brand's plan again, after checkout or a visit to the billing portal.
