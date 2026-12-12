@@ -935,6 +935,7 @@ async function openDeleteAccount() {
   openDrawer(`<div class="evtop"><div><h3>Delete your <i>account</i></h3><div class="evsum">This can't be undone.</div></div>${xBtn}</div>
   <div class="item">We'll delete the brands you own and everything in them: orders, products, costs, partners, bills, and history. Teammates lose access to those brands too.</div>
   <div class="item">You'll also be taken out of any teams you joined. Those brands stay with their owners.</div>
+  ${S.wss.some((w) => w.role === "owner" && w.plan !== "free" && planSource(w)) ? `<div class="item">Deleting doesn't stop a paid plan. If you pay by card, choose Manage billing on the Plan tab first. If you pay through the App Store, cancel in your iPhone's Settings, then your name, then Subscriptions.</div>` : ""}
   ${ask ? codeStep("daCode") : ""}
   <label class="f">Type DELETE to confirm<input id="daType" autocomplete="off"></label>
   <div class="btns"><button class="btn danger" id="daGo">Delete my account</button><button class="btn ghost" id="daNo">Keep my account</button></div><div class="msg" id="daMsg"></div>`);

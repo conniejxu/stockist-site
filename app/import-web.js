@@ -124,6 +124,7 @@ export function installImport(C) {
       <div class="btns"${I.ali ? ` style="margin-top:0"` : ""}><button class="btn" id="rdPick" ${D.busy ? "disabled" : ""}>${D.busy ? "Reading…" : I.ali ? "Choose a PDF or screenshot" : "Choose a PDF or photo"}</button><button class="btn ghost" id="rdPaste" ${D.busy ? "disabled" : ""}>${I.ali ? "Paste the order email" : "Paste the order text"}</button></div>
       <input type="file" id="rdFile" accept="application/pdf,image/jpeg,image/png,image/webp" class="hide">
       ${D.paste ? `<label class="f">Paste the order email or message<textarea id="rdText" rows="7"></textarea></label><div class="btns"><button class="btn" id="rdUse">Read it</button></div>` : ""}
+      <div class="note">We use AI (Anthropic's Claude) to read the file. It's only used to fill in this order.</div>
       <div class="msg" id="rdMsg">${esc(D.busy ? "This takes about half a minute." : D.err || D.done)}</div>`;
   }
   function readPreview() {
