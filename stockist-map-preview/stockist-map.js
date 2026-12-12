@@ -196,11 +196,12 @@
   }
 
   // ----- map: one GeoJSON source, grouped into clusters when zoomed out -----
+  function initial(n) { var c = fold(String(n || '').replace(/^the\s+/i, '')).charAt(0).toUpperCase(); return /[A-Z0-9]/.test(c) ? c : '_'; }
   function features(rows) {
     return {
       type: 'FeatureCollection',
       features: rows.filter(hasPin).map(function (s) {
-        return { type: 'Feature', id: s._i, properties: { i: s._i, name: s.name }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } };
+        return { type: 'Feature', id: s._i, properties: { i: s._i, name: s.name, L: initial(s.name) }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } };
       })
     };
   }
@@ -467,7 +468,7 @@
   }
   // Markers drawn in the store's colors, so no image file is needed.
   // A small symbol inside the pin: paw, heart, star, dot, or a letter or two.
-  function symbol(x, sym, color, cy, scale) {
+  function symbol(x, sym, color, cy, scale, letter) {
     x.save(); x.fillStyle = color; x.translate(24, cy); x.scale(scale, scale);
     if (sym === 'paw') {
       x.beginPath(); x.ellipse(0, 3.2, 6.6, 5.4, 0, 0, Math.PI * 2); x.fill();
@@ -480,14 +481,14 @@
     } else if (sym === 'dot') {
       x.beginPath(); x.arc(0, 0, 4.6, 0, Math.PI * 2); x.fill();
     } else if (sym === 'letter') {
-      var txt = String(opt('pin-letter', '') || (data.store || '').replace(/^the\s+/i, '').charAt(0) || '').slice(0, 2);
+      var txt = String(letter || opt('pin-letter', '') || (data.store || '').replace(/^the\s+/i, '').charAt(0) || '').slice(0, 2);
       var fam = (getComputedStyle(root).getPropertyValue('--stk-head-font') || '').trim();
       if (!fam || fam === 'inherit') fam = getComputedStyle(root).fontFamily || 'Georgia, serif';
-      x.font = (txt.length > 1 ? 13 : 17) + 'px ' + fam; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, 0, 1);
+      x.font = (txt.length > 1 ? 14 : 20) + 'px ' + fam; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, 0, 1);
     }
     x.restore();
   }
-  function marker(shape, fill, ring, sym, symColor) {
+  function marker(shape, fill, ring, sym, symColor, letter) {
     var pinShape = shape === 'marker', w = 48, hgt = pinShape ? 64 : 48, cv = document.createElement('canvas');
     cv.width = w; cv.height = hgt;
     var x = cv.getContext('2d'), i;
@@ -518,7 +519,7 @@
     else { x.fill(); x.stroke(); }
     var sy = sym && sym !== 'none' ? sym : '';
     if (pinShape && !sy) { x.beginPath(); x.arc(24, 24, 7, 0, Math.PI * 2); x.fillStyle = ring; x.fill(); }
-    if (sy && shape !== 'ring') symbol(x, sy, symColor || ring, shape === 'star' ? 26 : 24, shape === 'star' ? 0.62 : shape === 'heart' ? 0.8 : 1);
+    if (sy && shape !== 'ring') symbol(x, sy === 'initial' ? (letter === '_' ? 'dot' : 'letter') : sy, symColor || ring, shape === 'star' ? 26 : 24, shape === 'star' ? 0.62 : shape === 'heart' ? 0.8 : 1, letter);
     return x.getImageData(0, 0, w, hgt);
   }
   // Detail: "simple" keeps place names only, "bare" hides every label.
@@ -625,6 +626,7 @@
     var ink = (css.getPropertyValue('--stk-ink') || '#1f1f1f').trim(), accent = (css.getPropertyValue('--stk-accent') || '#8a6f4d').trim();
     var pin = opt('pin', ink), ring = opt('pin-ring', '#fff'), cluster = opt('cluster', pin), clusterText = opt('cluster-text', '#fff');
     var size = Math.min(14, Math.max(5, Number(opt('pin-size', 7)) || 7));
+    var PINIMG = null, PINON = null;
     var kind = String(opt('pin-style', 'dot')), want = String(cfg.map_style || root.getAttribute('data-map') || 'light');
     if (kind === 'dot' && String(opt('pin-symbol', 'none')) !== 'none') kind = 'badge';
     var style = data.map_style || 'https://tiles.openfreemap.org/styles/' + (STYLES[want] || 'positron');
@@ -647,9 +649,9 @@
       if (asImage) {
         var scale = size / 7;
         map.addLayer({ id: 'stk-pins', type: 'symbol', source: 'stk', filter: ['!', ['has', 'point_count']],
-          layout: { 'icon-image': 'stk-pin', 'icon-anchor': kind === 'marker' ? 'bottom' : 'center', 'icon-size': scale, 'icon-allow-overlap': true } });
+          layout: { 'icon-image': PINIMG || 'stk-pin', 'icon-anchor': kind === 'marker' ? 'bottom' : 'center', 'icon-size': scale, 'icon-allow-overlap': true } });
         map.addLayer({ id: 'stk-picked', type: 'symbol', source: 'stk', filter: ['==', ['get', 'i'], -1],
-          layout: { 'icon-image': map.hasImage('stk-pin-on') ? 'stk-pin-on' : 'stk-pin', 'icon-anchor': kind === 'marker' ? 'bottom' : 'center', 'icon-size': scale * 1.3, 'icon-allow-overlap': true } });
+          layout: { 'icon-image': PINON || (map.hasImage('stk-pin-on') ? 'stk-pin-on' : 'stk-pin'), 'icon-anchor': kind === 'marker' ? 'bottom' : 'center', 'icon-size': scale * 1.3, 'icon-allow-overlap': true } });
       } else {
         map.addLayer({ id: 'stk-pins', type: 'circle', source: 'stk', filter: ['!', ['has', 'point_count']],
           paint: { 'circle-color': pin, 'circle-radius': size, 'circle-stroke-color': ring, 'circle-stroke-width': 2.5 } });
@@ -681,7 +683,14 @@
       var img = String(opt('pin-image', ''));
       if (SHAPES[kind]) {
         try { var sym = String(opt('pin-symbol', 'none')), symC = opt('pin-symbol-color', ring);
-          map.addImage('stk-pin', marker(kind, pin, ring, sym, symC), { pixelRatio: 2 }); map.addImage('stk-pin-on', marker(kind, accent, ring, sym, symC), { pixelRatio: 2 }); layers(true); }
+          if (sym === 'initial') {
+            var seen = {};
+            ALL.filter(hasPin).forEach(function (s) { var L = initial(s.name); if (seen[L]) return; seen[L] = 1;
+              map.addImage('stk-pin-' + L, marker(kind, pin, ring, sym, symC, L), { pixelRatio: 2 }); map.addImage('stk-pin-on-' + L, marker(kind, accent, ring, sym, symC, L), { pixelRatio: 2 }); });
+            PINIMG = ['concat', 'stk-pin-', ['get', 'L']]; PINON = ['concat', 'stk-pin-on-', ['get', 'L']];
+            map.addImage('stk-pin', marker(kind, pin, ring, 'dot', symC), { pixelRatio: 2 });
+          } else { map.addImage('stk-pin', marker(kind, pin, ring, sym, symC), { pixelRatio: 2 }); map.addImage('stk-pin-on', marker(kind, accent, ring, sym, symC), { pixelRatio: 2 }); }
+          layers(true); }
         catch (e) { layers(false); }
       } else if (kind === 'image' && img) {
         Promise.resolve(map.loadImage(img)).then(function (r) { map.addImage('stk-pin', r.data || r, { pixelRatio: 3 }); layers(true); })
