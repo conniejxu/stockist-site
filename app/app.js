@@ -832,7 +832,7 @@ const SUITE = [
   ["The Okayist", "A daily check-in that tells your people you're okay.", "https://apps.apple.com/app/id6843539868"],
   ["Furplay", "Playdates and friends for your dog.", "https://apps.apple.com/app/id6842365030"],
   ["The Developist", "Custom apps for small businesses.", "https://apps.apple.com/app/id6843532584"],
-  ["Fur Elise", "Plush toys, walk gear, and spa-worthy care for dogs.", "https://furelisepets.com"],
+  ["Fur Elise", "Shop toys, walk gear, and apparel for your pet.", "https://furelisepets.com"],
   ["Elise Galleria", "Curated pet brands in one shop.", "https://elisegalleria.com"],
 ];
 function vSettings() {
