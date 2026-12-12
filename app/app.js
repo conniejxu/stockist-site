@@ -321,7 +321,7 @@ const xBtn = `<button class="x" id="evX" aria-label="Close">×</button>`;
 const delBtn = (id, label = "Delete") => `<div class="btns del"><button class="btn ghost danger" id="${id}">${label}</button></div>`;
 function openDrawer(html) { $("ev").innerHTML = html; $("evBg").classList.remove("hide"); document.body.style.overflow = "hidden"; $("ev").scrollTop = 0; $("evX").onclick = closeDrawer; }
 function closeDrawer() { $("evBg").classList.add("hide"); document.body.style.overflow = ""; }
-// Sourcing, payments and cash, QC, receiving, bills, wholesale, and smarter reorders (scope-web.js)
+// Sourcing, payments, and cash, QC, receiving, bills, wholesale, and smarter reorders (scope-web.js)
 const X = install({ S, $, esc, usd, int, today, addDays, fmtDay, tip, openDrawer, closeDrawer, xBtn, canEdit, isTeam, W, sb, call, TIPS,
   live, jOf, linesOf, unitsOf, prodName, partner, salesPace, leadTime, load, draw, drawShell, openPartner, go, delBtn });
 const IM = installImport({ S, $, esc, today, canEdit, W, sb, call, load, draw });
