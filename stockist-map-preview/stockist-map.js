@@ -593,7 +593,7 @@
         map.addSource('stk-dem', { type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 13,
           attribution: '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain: Mapzen and others</a>' });
         var under = null;
-        layers.some(function (l) { if (l.type === 'symbol' || (l.type === 'line' && /transportation|boundary/.test(l['source-layer'] || ''))) { under = l.id; return true; } return false; });
+        layers.some(function (l) { var sl = l['source-layer'] || ''; if (l.type === 'symbol' || /^(water|transportation|boundary|building)$/.test(sl)) { under = l.id; return true; } return false; });
         map.addLayer({ id: 'stk-hills', type: 'hillshade', source: 'stk-dem',
           paint: { 'hillshade-exaggeration': hills === 'strong' ? 0.6 : 0.3, 'hillshade-shadow-color': dark ? '#000000' : (text || '#5a514e'),
             'hillshade-highlight-color': dark ? 'rgba(255,255,255,.15)' : '#ffffff', 'hillshade-accent-color': dark ? '#000000' : (text || '#5a514e') } }, under || undefined);
