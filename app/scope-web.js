@@ -1,4 +1,4 @@
-// The Supplyist, broader scope (Dec 8, 2026): sourcing, payments and cash, QC, receiving, bills, wholesale, smarter reorders.
+// The Supplyist, broader scope (Dec 8, 2026): sourcing, payments, and cash, QC, receiving, bills, wholesale, smarter reorders.
 // Installed by app.js with a context of its helpers, so this file has no globals of its own.
 import { runOutDay } from "./forecast-lib.js";
 import { paymentPlan, cashWeeks, reorderPlan, typedStock, wholesaleTiming, receiveSummary, qcResult, supplierScore, compareQuotes, QC_CHECKLIST, TERMS } from "./scope-lib.js";
@@ -165,7 +165,7 @@ export function install(C) {
     const rank = { order_now: 0, order_soon: 1, ok: 2, no_sales: 3 };
     rows.sort((a, b) => rank[a.r.status] - rank[b.r.status] || (a.r.daysLeft ?? 1e9) - (b.r.daysLeft ?? 1e9));
     const tag = (s) => s === "order_now" ? `<span class="pill down">Order now</span>` : s === "order_soon" ? `<span class="pill warn">Order soon</span>` : s === "ok" ? `<span class="pill up">Fine</span>` : "";
-    const head = `<h2 class="sec">Stock and <i>reorders</i></h2><p class="sub">Where your units are, how fast they sell, and when to order again. Orders take about ${lead} days from order to arrival. Tap a product to set its MOQ${tip("moq")}, case pack${tip("case_pack")}, busy months${tip("season")}, or launch mode${tip("launch")}.</p>`;
+    const head = `<h2 class="sec">Stock and <i>reorders</i></h2><p class="sub">Where your units are, how fast they sell, and when to order again. Orders take about ${lead} days from order to arrival. Tap a product to set its MOQ${tip("moq")}, case pack${tip("case_pack")}, busy months${tip("season")}, or <span style="white-space:nowrap">launch mode${tip("launch")}.</span></p>`;
     if (!rows.length) return head + `<div class="card empty"><h3>Nothing to <i>count</i> yet</h3>${W()?.is_home || S.demo ? "Products show here once they have stock, sales, or an order on the way." : "Add a product in Products. Then type how many you have and about how many you sell a month, and reorder dates show here."}</div>`;
     const anyShelf = rows.some((x) => x.shelf), missing = rows.filter((x) => x.missing);
     const prompt = missing.length && canEdit() ? `<div class="card"><b>Add what you have</b><p class="sub" style="margin:4px 0 6px">Type how many you have on hand and about how many you sell a month, and we'll work out days left and when to reorder.</p>${missing.slice(0, 5).map((x) => `<div class="item" data-rule="${esc(x.p.id)}" style="cursor:pointer">${esc(C.prodName(x.p.id))} <span class="link">Add count and pace</span></div>`).join("")}${missing.length > 5 ? `<p class="note">And ${missing.length - 5} more below.</p>` : ""}</div>` : "";
