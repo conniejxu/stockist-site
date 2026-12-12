@@ -437,6 +437,7 @@ export function install(C) {
     const list = (S.bills ?? []).filter((x) => !bid || x.purchase_id === bid || (!x.purchase_id && x.status === "draft"));
     const orderOpts = (sel) => `<option value="">Pick the order</option>` + C.live().map((b) => `<option value="${esc(b.id)}" ${b.id === sel ? "selected" : ""}>${esc(b.supplier)}${b.order_ref ? " · " + esc(b.order_ref) : ""} · ${fmtDay(b.ordered_on)}</option>`).join("");
     openDrawer(`<div class="evtop"><div><h3>Order <i>bills</i>${tip("bills")}</h3><div class="evsum">Upload a PDF or photo. We read the charges into a draft, and nothing changes until you add it.</div></div>${xBtn}</div>
+    <div class="note">We use AI (Anthropic's Claude) to read the bill. It's only used to fill in this order's costs.</div>
     <div class="row2"><input id="blF" type="file" accept="application/pdf,image/*"><button class="btn" id="blUp">Upload and read</button></div><div class="msg" id="blMsg"></div>
     ${list.map((x) => `<div class="item" data-bill="${esc(x.id)}"><b>${esc(x.vendor || "Bill")}</b> ${x.total != null ? usd(x.total, 2) + " " + esc(x.currency) : ""}${x.issued_on ? " · " + fmtDay(x.issued_on) : ""} · ${x.status === "applied" ? "Added to the order" : x.status === "ignored" ? "Set aside" : x.lines?.length ? "Ready to check" : "Not read yet"}
       ${x.lines?.length ? `<div class="tw"><table>${x.lines.map((l) => `<tr><td>${esc(l.description)}</td><td>${esc(l.kind)}</td><td class="num">${usd(l.amount, 2)}</td></tr>`).join("")}</table></div>` : ""}
