@@ -938,7 +938,7 @@ async function openDeleteAccount() {
   ${S.wss.some((w) => w.role === "owner" && w.plan !== "free" && planSource(w)) ? `<div class="item">Deleting doesn't stop a paid plan. If you pay by card, choose Manage billing on the Plan tab first. If you pay through the App Store, cancel in your iPhone's Settings, then your name, then Subscriptions.</div>` : ""}
   ${ask ? codeStep("daCode") : ""}
   <label class="f">Type DELETE to confirm<input id="daType" autocomplete="off"></label>
-  <div class="btns"><button class="btn danger" id="daGo">Delete my account</button><button class="btn ghost" id="daNo">Keep my account</button></div><div class="msg" id="daMsg"></div>`);
+  <div class="btns"><button class="btn danger" id="daGo">Delete account</button><button class="btn ghost" id="daNo">Keep account</button></div><div class="msg" id="daMsg"></div>`);
   $("daNo").onclick = closeDrawer;
   $("daGo").onclick = async () => {
     if ($("daType").value.trim().toUpperCase() !== "DELETE") return $("daMsg").textContent = "Type DELETE to confirm.";
