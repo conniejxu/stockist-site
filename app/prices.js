@@ -18,5 +18,5 @@ export const PLAN_LINES = {
   pro: "All your brands, one plan. Everything in Growth, plus team seats.",
 };
 export const price = (n) => "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-// "2 months free" only shows when a year costs about ten months on every plan.
-export const yearlySavesTwoMonths = () => Object.values(PRICES).every((p) => Math.abs(p.yearly / p.monthly - 10) < 0.1);
+// The yearly saving every plan gets at least, rounded down, the same way the iPhone app words it ("Save 16%").
+export const yearlySavingPercent = () => Math.min(...Object.values(PRICES).map((p) => Math.floor((1 - p.yearly / (p.monthly * 12)) * 100)));

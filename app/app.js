@@ -7,7 +7,7 @@ import { installImport } from "./import-web.js";
 import { installChannels } from "./channels-web.js";
 import { shopifyReturn, stripReturn } from "./channels-lib.js";
 // Plan prices: one constant, kept in prices.js so the home page's pricing section reads the same numbers.
-import { PRICES, PLAN_LINES, TRACKING_LIVE, price, yearlySavesTwoMonths } from "./prices.js";
+import { PRICES, PLAN_LINES, TRACKING_LIVE, price, yearlySavingPercent } from "./prices.js";
 
 const SB = "https://bkrhwgffmqufqlpgsssj.supabase.co", KEY = "sb_publishable_-LWGYK6tH8J8PkJgu-_YEw_-Fl0L4aG";
 const FN = SB + "/functions/v1/stockist";
@@ -818,7 +818,7 @@ function planCards(w) {
   const cards = PAID.map((k) => `<div class="pcard ${w.plan === k ? "mine" : ""}"><div class="pname">${k === "pro" ? "<i>Pro</i>" : PLAN_NAME[k]}${w.plan === k ? ` <span class="pill kraft">Yours</span>` : ""}</div>
     <div class="pprice">${price(PRICES[k][per])}<small>${unit}</small></div><p>${esc(PLAN_LINES[k])}</p>
     ${choose && w.plan !== k ? `<button class="btn ${k === "growth" ? "" : "ghost"}" data-choose="${k}">Choose</button>` : ""}</div>`).join("");
-  return `${thanks}<div class="seg" id="plPer"><button data-per="monthly" class="${per === "monthly" ? "on" : ""}">Monthly</button><button data-per="yearly" class="${per === "yearly" ? "on" : ""}">Yearly</button>${yearlySavesTwoMonths() ? `<span class="pill ${per === "yearly" ? "up" : ""}" style="align-self:center">2 months free</span>` : ""}</div>
+  return `${thanks}<div class="seg" id="plPer"><button data-per="monthly" class="${per === "monthly" ? "on" : ""}">Monthly</button><button data-per="yearly" class="${per === "yearly" ? "on" : ""}">Yearly</button>${yearlySavingPercent() > 0 ? `<span class="pill ${per === "yearly" ? "up" : ""}" style="align-self:center">Save ${yearlySavingPercent()}%</span>` : ""}</div>
   <div class="pcards">${cards}</div><p class="note">Starter and Growth are for one brand. Pro covers every brand you own.</p>${how}<div class="msg" id="plMsg"></div>
   ${choose ? `<p class="note">Plans renew automatically until canceled. Cancel anytime under Manage billing. The Free plan stays free.</p>` : ""}`;
 }
@@ -938,7 +938,7 @@ async function openDeleteAccount() {
   ${S.wss.some((w) => w.role === "owner" && w.plan !== "free" && planSource(w)) ? `<div class="item">Deleting doesn't stop a paid plan. If you pay by card, choose Manage billing on the Plan tab first. If you pay through the App Store, cancel in your iPhone's Settings, then your name, then Subscriptions.</div>` : ""}
   ${ask ? codeStep("daCode") : ""}
   <label class="f">Type DELETE to confirm<input id="daType" autocomplete="off"></label>
-  <div class="btns"><button class="btn danger" id="daGo">Delete my account</button><button class="btn ghost" id="daNo">Keep my account</button></div><div class="msg" id="daMsg"></div>`);
+  <div class="btns"><button class="btn danger" id="daGo">Delete account</button><button class="btn ghost" id="daNo">Keep account</button></div><div class="msg" id="daMsg"></div>`);
   $("daNo").onclick = closeDrawer;
   $("daGo").onclick = async () => {
     if ($("daType").value.trim().toUpperCase() !== "DELETE") return $("daMsg").textContent = "Type DELETE to confirm.";
