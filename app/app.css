@@ -173,3 +173,4 @@ button.chrow:hover{background:#FBF8F2}
 @media (max-width:640px){.plans{font-size:12px;table-layout:fixed}.plans th,.plans td{padding:8px 2px}.plans th:first-child,.plans td:first-child{width:24%}.plans .pill{padding:2px 6px;font-size:11px}}
 /* a drawer title that is someone's own name (a supplier, a product) reads better in sans than in upright serif */
 .evtop h3:not(:has(i)){font:600 22px/1.2 Inter,system-ui,sans-serif;letter-spacing:-.01em}
+.foot .tm{margin-top:6px}
