@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Use The Supplyist with Claude · The Supplyist</title>
+<meta name="description" content="Connect The Supplyist to Claude and ask where your factory orders are, what to reorder, and what's due to pay. Read-only.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+<style>.doc code{overflow-wrap:anywhere}</style>
+</head>
+<body>
+<header><div class="wrap"><img src="../icon.svg" alt=""><a class="word" href="../">The Supply<i>ist</i></a><nav><a href="../app/">Sign in</a></nav></div></header>
+<main class="doc"><div class="wrap">
+<h1>Use The Supplyist <i>with Claude</i></h1>
+<p class="small">Last updated December 16, 2026</p>
+<p>Connect The Supplyist to Claude and ask about your supply chain in plain words: "Where's my order from Ningbo?", "What should I reorder this month?", or "What do I owe factories in the next four weeks?" Claude answers from your own brand, with the same reorder math the app uses. Connecting is optional.</p>
+
+<h2>How to <i>connect</i></h2>
+<ol>
+<li>On claude.ai, open Settings, then Connectors, and choose Add custom connector.</li>
+<li>Name it The Supplyist and paste this address: <code>https://bkrhwgffmqufqlpgsssj.supabase.co/functions/v1/supplyist-mcp</code></li>
+<li>Under Advanced settings, paste the client ID <code>SUPPLYIST_CLIENT_ID</code> and leave the secret empty.</li>
+<li>Choose Connect. Sign in with the email you use for The Supplyist, see exactly what Claude can read, and choose Allow.</li>
+</ol>
+
+<h2>What Claude <i>can read</i></h2>
+<ul>
+<li><b>Orders</b>: each factory order, its stage, ready, shipped, ETA, and arrival dates, tracking, and the latest event</li>
+<li><b>Landed cost</b>: what each unit really cost once freight, duty, and fees are spread in</li>
+<li><b>Reorders</b>: stock, units being made and on the way, sales pace, the day each product runs out, and how many to order by when</li>
+<li><b>Payments</b>: deposits, balances, freight, and duty coming due, week by week</li>
+<li><b>Suppliers and wholesale shops</b>: order history, lead times, quality checks, and which shops are due to reorder</li>
+</ul>
+<p>Teammates on the Team role who connect get item names and counts only, never costs, prices, or payments, the same as in the app.</p>
+
+<h2>What it <i>can't do</i></h2>
+<p>The connector only reads. It can't place, change, pay for, or delete anything, and it never sees your password. Claude gets a sign-in that works only for this connector, and our database refuses any change made with it.</p>
+
+<h2>Tips for <i>better answers</i></h2>
+<ul>
+<li>Name the brand if you have more than one: "Paw Studio, open orders."</li>
+<li>Ask for a format: "a table of what to reorder, by order-by date."</li>
+<li>Set up a scheduled task in Claude for a weekly check, such as "Every Monday at 8 AM, list orders that moved and anything to reorder."</li>
+</ul>
+
+<h2>Turning it <i>off</i></h2>
+<p>Remove the connector in Claude under Settings, then Connectors. That ends Claude's access right away. Signing out of The Supplyist everywhere also ends it.</p>
+
+<h2><i>Questions</i></h2>
+<p>Email <a href="mailto:hello@thesupplyist.app">hello@thesupplyist.app</a>.</p>
+</div></main>
+<footer><div class="wrap">The Supply<i>ist</i> is made by <a href="https://thedevelopist.com">The Developist</a> · <a href="mailto:hello@thesupplyist.app">hello@thesupplyist.app</a><p class="tm">The term "Etsy" is a trademark of Etsy, Inc. This application uses the Etsy API but is not endorsed or certified by Etsy, Inc.</p></div></footer>
+<script src="/nostrag.js" defer></script>
+</body>
+</html>
