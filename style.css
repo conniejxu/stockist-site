@@ -46,3 +46,5 @@ footer a{color:var(--mute)}
 .grid.plans{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin:20px 0 30px}
 .plans .amt{font-weight:600;font-size:22px;margin:2px 0 8px;font-variant-numeric:tabular-nums}
 .plans .amt small{font-weight:400;font-size:13px;color:var(--mute);margin-left:6px}
+footer .tm{margin-top:8px;font-size:12px}
+#channels{margin-bottom:56px}
