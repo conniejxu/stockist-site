@@ -1,0 +1,18 @@
+settings=feedType=256&timestamp=2026-12-19T05%3A45%3A00.000Z&contributorId=amzn1.cr.o.A2I4HR1HVRS1XD&primaryMarketplaceId=amzn1.mp.o.ATVPDKIKX0DER&contentLanguageTag=en_US&templateIdentifier=855db7fb-abf5-4125-a888-c6d8db979964&headerLanguageTag=en_US&labelRow=4&attributeRow=5&dataRow=8&flavor=full-seller&isProcessingSummary=false&isEdit=false&productTypeRequirement=LISTING&listingsItemRequirement=LISTING&reportProvenance=false&settingsHasAllDelocalizationData=false&ptds=QU5JTUFMX0NPTExBUixBTklNQUxfRlVSX0NMRUFORVJfQ09ORElUSU9ORVIsQU5JTUFMX0hBUk5FU1MsSEFULExFQVNILFBFVF9BUFBBUkVMLFBFVF9TVVBQTElFUyxQRVRfVE9ZLFJFQ1JFQVRJT05fQkFMTCxXQUlTVF9QQUNLLFdBU1RFX0JBRw%3D%3D&preferenceProfiles=TGlzdGluZ1ByZWZlcmVuY2VTZWxlY3Rpb24ocHJlZmVyZW5jZVByb2ZpbGVzPVs4MjkxYmIzMC04MDJjLTQ3NzctYjA5My0yMzZlNWMxMDJjYmMsIDViN2FiZTkzLTA2MTItNGVlOC1hYTRmLWVkM2Y2YTBiYjAyOCwgM2MxODAwYTgtYTY0NS00OTIwLTg3NTItMjFkZmM5MzBjZDUyXSwgZmFpbE9uTWlzc2luZ1Byb2ZpbGU9dHJ1ZSwgY29udHJpYnV0b3JJZD1hbXpuMS5jci5vLkEySTRIUjFIVlJTMVhEKQ%3D%3D&additionalMarketplaces=WyJhbXpuMS5tcC5vLkEyRVVRMVdUR0NUQkcyIl0%3D&vendorCodes=W10%3D&AttributeDefaultValues=eyI6OnJlY29yZF9hY3Rpb24iOiJmdWxsX3VwZGF0ZSJ9											
+"     Use ENGLISH to fill this template. DO NOT modify or delete the colored header rows. To expand all optional columns, click the ""2"" button on the top left."											
+Listing Identity			Images								
+SKU	Product Type	Listing Action	Main Image URL	Other Image URL	Other Image URL	Other Image URL	Other Image URL	Other Image URL	Other Image URL	Other Image URL	Other Image URL
+contribution_sku#1.value	product_type#1.value	::record_action	main_product_image_locator[marketplace_id=ATVPDKIKX0DER]#1.media_location	other_product_image_locator_1[marketplace_id=ATVPDKIKX0DER]#1.media_location	other_product_image_locator_2[marketplace_id=ATVPDKIKX0DER]#1.media_location	other_product_image_locator_3[marketplace_id=ATVPDKIKX0DER]#1.media_location	other_product_image_locator_4[marketplace_id=ATVPDKIKX0DER]#1.media_location	other_product_image_locator_5[marketplace_id=ATVPDKIKX0DER]#1.media_location	other_product_image_locator_6[marketplace_id=ATVPDKIKX0DER]#1.media_location	other_product_image_locator_7[marketplace_id=ATVPDKIKX0DER]#1.media_location	other_product_image_locator_8[marketplace_id=ATVPDKIKX0DER]#1.media_location
+ABC123	ACCESSORY	(Default) Create or Replace	http://www.companyname.com/images/1250.main.jpg	http://www.companyname.com/images/1250.other1.jpg	http://www.companyname.com/images/1250.other1.jpg	http://www.companyname.com/images/1250.other1.jpg	http://www.companyname.com/images/1250.other1.jpg	http://www.companyname.com/images/1250.other1.jpg	http://www.companyname.com/images/1250.other1.jpg	http://www.companyname.com/images/1250.other1.jpg	http://www.companyname.com/images/1250.other1.jpg
+      ✅ We've prefilled attributes from your selected Preference Profiles in the rows below. Please do not delete this row.											
+f0bcdc51-1119-4b3f-896e-0b7ee1c8a4df	PET_TOY	delete									
+6d8a73d2-ef01-4f19-93e0-d4eaea37380c	PET_TOY	delete									
+e1219eab-44e0-4387-8731-980d79a2dc74	PET_TOY	delete									
+df7d5299-88b1-45a1-b12c-3ba9b5d739f8	PET_TOY	delete									
+7a9a2a14-f41e-480a-909c-96e467cf2297	PET_TOY	delete									
+4ae943b8-29cd-4cb9-8ecf-c506c5aa900a	PET_TOY	delete									
+b8ffd111-d3b6-46b4-85bd-73c20b7b1276	PET_TOY	delete									
+db3b72a8-3045-4d4b-b561-147863b389ee	PET_TOY	delete									
+8204648d-7dbe-432b-99ec-57489ce05f10	PET_TOY	delete									
+1e610e10-f309-4167-9f8a-50aa73c7d3a6	PET_TOY	delete									
+15715358874	WASTE_BAG	delete									
