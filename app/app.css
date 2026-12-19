@@ -81,7 +81,7 @@ td small{display:block;color:var(--mute)}
 .seg.sub button.on{background:none;color:var(--ink);border-color:transparent;border-bottom-color:var(--ink)}
 .item.tap{cursor:pointer}
 .item.tap:hover{background:#FBF8F2}
-.item.tap small{display:block;color:var(--mute)}
+.item small{display:block;color:var(--mute)}
 .btns.del{margin-top:26px;padding-top:14px;border-top:1px solid var(--line)}
 
 /* guided setup: progress bar and checklist card */
@@ -119,6 +119,8 @@ td small{display:block;color:var(--mute)}
 .plans th,.plans td{text-align:center}
 .plans th:first-child,.plans td:first-child{text-align:left}
 .plans .top-plan{color:var(--accent)}
+.plans .fill{background:var(--accentSoft)}
+.plans .fill .pill.kraft{background:var(--card)}
 .plans .yes{color:var(--up);font-weight:600}
 .suite{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
 .suite a{display:block;text-decoration:none;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff}

@@ -2,6 +2,7 @@
 // Installed by app.js with a context of its helpers, so this file has no globals of its own.
 import { runOutDay } from "./forecast-lib.js";
 import { paymentPlan, cashWeeks, reorderPlan, typedStock, wholesaleTiming, receiveSummary, qcResult, supplierScore, compareQuotes, QC_CHECKLIST, TERMS } from "./scope-lib.js";
+import { stockedProducts, pickerProducts, shelfExpired, shelfOn } from "./manage-lib.js";
 
 export function install(C) {
   const { S, $, esc, usd, int, today, addDays, fmtDay, tip, openDrawer, closeDrawer, xBtn, canEdit, isTeam, W, sb, call } = C;
@@ -13,7 +14,7 @@ export function install(C) {
   const msg = (id, t) => { if ($(id)) $(id).textContent = t; };
   const demoNo = (id) => { if (S.demo) { msg(id, "In sample mode nothing is saved."); return true; } return false; };
   const partnerOpts = (kinds, sel) => `<option value="">Not set</option>` + S.partners.filter((p) => !kinds || kinds.includes(p.kind)).map((p) => `<option value="${esc(p.id)}" ${p.id === sel ? "selected" : ""}>${esc(p.name)}</option>`).join("");
-  const prodOpts = (sel) => `<option value="">Not linked to a product</option>` + S.prods.map((p) => `<option value="${esc(p.id)}" ${p.id === sel ? "selected" : ""}>${esc(p.product_title + (p.variant_title ? " · " + p.variant_title : ""))}</option>`).join("");
+  const prodOpts = (sel) => `<option value="">Not linked to a product</option>` + pickerProducts(S.prods, sel).map((p) => `<option value="${esc(p.id)}" ${p.id === sel ? "selected" : ""}>${esc(p.product_title + (p.variant_title ? " · " + p.variant_title : ""))}</option>`).join("");
   const refresh = async () => { await C.load(); C.draw(); };
   // One write path for every edit drawer: the database when signed in, the lists in memory in sample mode (gone on reload).
   const TBL = { squotes: "stockist_quotes", samples: "stockist_samples", payments: "stockist_payments", qc: "stockist_qc", receipts: "stockist_receipts", wsale: "stockist_wholesale_orders" };
@@ -124,7 +125,7 @@ export function install(C) {
       if ((S.receipts ?? []).some((r) => r.purchase_id === b.id)) continue; // counted in, so it has arrived even if its stage hasn't moved
       for (const l of C.linesOf(b.id)) if (l.kind === "product" && l.product_id) { const m = st === "production" || st === "ready" ? making : way; m.set(l.product_id, (m.get(l.product_id) ?? 0) + Number(l.qty || 0)); }
     }
-    return S.prods.filter((p) => String(p.status).toUpperCase() !== "ARCHIVED").map((p) => {
+    return stockedProducts(S.prods).map((p) => {
       const typed = usesTyped(p), rule = ruleOf(p.id), shelf = shelfUnits(p.id);
       const k = typed ? "" : p.shopify_variant_id;
       const d = typed ? Math.max(0, Number(rule.monthly_sales) || 0) / 30 : (k ? P.daily(k) : 0), oh = typed ? (typedOnHand(p.id) ?? (Number(p.on_hand) || 0)) : (Number(p.on_hand) || 0);
@@ -483,7 +484,7 @@ export function install(C) {
     return tot / 60 + typedInflowPerDay();
   }
   // the monthly pace you typed, times the selling price
-  const typedInflowPerDay = () => (S.prods ?? []).filter((p) => p.status !== "ARCHIVED" && usesTyped(p)).reduce((a, p) => a + Math.max(0, Number(ruleOf(p.id).monthly_sales) || 0) / 30 * (Number(p.price) || 0), 0);
+  const typedInflowPerDay = () => stockedProducts(S.prods).filter(usesTyped).reduce((a, p) => a + Math.max(0, Number(ruleOf(p.id).monthly_sales) || 0) / 30 * (Number(p.price) || 0), 0);
   function vCash() {
     if (!canEdit()) return `<h2 class="sec">Cash <i>ahead</i></h2><div class="card empty">Only owners and admins see payments.</div>`;
     const t = today(), inflow = inflowPerDay(), est = typedInflowPerDay() > 0, pays = livePays(), rows = cashWeeks(pays, { start: t, weeks: 12, inflowPerDay: inflow, opening: 0 });
@@ -513,13 +514,21 @@ export function install(C) {
     ${shops.length ? `<div class="card tw"><table class="rt"><tr><th>Shop</th><th class="num">Orders</th><th class="num">Units</th><th>Last order</th><th class="num">Usually every</th><th></th></tr>${shops.map((s) => `<tr><td>${esc(s.shop)}</td><td class="num" data-l="Orders">${int(s.orders)}</td><td class="num" data-l="Units">${int(s.units)}</td><td>${fmtDay(s.last)}</td><td class="num" data-l="Every">${s.everyDays ? s.everyDays + " days" : ""}</td><td><span class="pill ${STATE[s.state][0]}">${STATE[s.state][1]}</span>${s.dueOn && s.state !== "on_track" ? `<small>Expected ${fmtDay(s.dueOn)}</small>` : ""}</td></tr>`).join("")}</table></div>` : `<div class="card empty"><h3>No wholesale orders <i>yet</i></h3>Add the orders shops place with you, from Faire or direct, and we learn each shop's rhythm. A shop that reorders on time is selling.</div>`}
     ${orders.length ? `<h3 class="sec" style="font-size:22px;margin-top:18px">Their <i>orders</i></h3><div class="card tw"><table class="rt"><tr><th>Shop</th><th>Ordered</th><th class="num">Units</th><th class="num">Total</th><th>Came through</th></tr>${orders.slice(0, 300).map((o) => `<tr data-wo="${esc(o.id)}" style="cursor:pointer"><td>${esc(o.shop)}${o.ref ? `<small>${esc(o.ref)}</small>` : ""}</td><td>${fmtDay(o.day)}</td><td class="num" data-l="Units">${int(o.units)}</td><td class="num" data-l="Total">${o.amount != null ? usd(o.amount, 2) : ""}</td><td>${esc(WCH[o.channel] ?? "")}</td></tr>`).join("")}</table></div>${canEdit() ? `<p class="note">Tap an order to change or delete it.</p>` : ""}` : ""}
     <h3 class="sec" style="font-size:22px;margin-top:18px">Shelf <i>checks</i>${tip("shelf")}</h3>
-    ${(S.shelves ?? []).length ? `<div class="card tw"><table class="rt"><tr><th>Shop</th><th>Last answer</th><th class="num">Units on shelf</th><th></th></tr>${S.shelves.map((s) => { const latest = new Map(); for (const a of s.answers ?? []) latest.set(a.product_id, a.on_hand); const u = [...latest.values()].reduce((a, x) => a + Number(x || 0), 0); return `<tr><td>${esc(s.shop)}<small>${s.revoked ? "Turned off" : Date.parse(s.expires_at) < Date.now() ? "Expired" : "Link works until " + fmtDay(s.expires_at.slice(0, 10))}</small></td><td>${last(s) || "Not yet"}</td><td class="num">${latest.size ? int(u) : ""}</td><td>${!s.revoked && canEdit() ? `<button class="link" data-off="${esc(s.token)}">Turn off</button>` : ""}</td></tr>`; }).join("")}</table></div>` : `<div class="card empty">Send a shop a shelf check link once a month. They tell you what's left on the shelf, with no sign-in, and you see sell-through no platform shares.</div>`}`;
+    ${(S.shelves ?? []).length ? `<div class="card tw"><table class="rt"><tr><th>Shop</th><th>Last answer</th><th class="num">Units on shelf</th><th></th></tr>${S.shelves.map((s) => { const latest = new Map(); for (const a of s.answers ?? []) latest.set(a.product_id, a.on_hand); const u = [...latest.values()].reduce((a, x) => a + Number(x || 0), 0); return `<tr><td>${esc(s.shop)}<small>${s.revoked ? "Turned off" : shelfExpired(s) ? "Expired" : "Link works until " + fmtDay(s.expires_at.slice(0, 10))}</small></td><td>${last(s) || "Not yet"}</td><td class="num">${latest.size ? int(u) : ""}</td><td>${!canEdit() ? "" : s.revoked || shelfExpired(s) ? `<button class="link" data-on="${esc(s.token)}">Turn back on</button>` : `<button class="link" data-off="${esc(s.token)}">Turn off</button>`}</td></tr>`; }).join("")}</table></div>` : `<div class="card empty">Send a shop a shelf check link once a month. They tell you what's left on the shelf, with no sign-in, and you see sell-through no platform shares.</div>`}`;
   }
   function wireWholesale() {
     if ($("addW")) $("addW").onclick = () => openWOrder();
     if ($("addSc")) $("addSc").onclick = () => openShelf();
     $("view").querySelectorAll("[data-wo]").forEach((el) => el.onclick = () => openWOrder(el.dataset.wo));
-    $("view").querySelectorAll("[data-off]").forEach((el) => el.onclick = async () => { if (S.demo) return; await sb.from("stockist_shelf_checks").update({ revoked: true }).eq("token", el.dataset.off); refresh(); });
+    $("view").querySelectorAll("[data-off]").forEach((el) => el.onclick = () => setShelf(el, el.dataset.off, () => ({ revoked: true })));
+    $("view").querySelectorAll("[data-on]").forEach((el) => el.onclick = () => setShelf(el, el.dataset.on, (s) => shelfOn(s, today())));
+  }
+  // Turns a shelf check link off, or back on. An expired link gets another 45 days.
+  async function setShelf(el, token, change) {
+    const row = change(S.shelves.find((s) => s.token === token));
+    el.disabled = true;
+    if (!S.demo) { const r = await sb.from("stockist_shelf_checks").update(row).eq("token", token); if (r.error) { el.disabled = false; return alert(r.error.message); } }
+    S.shelves = S.shelves.map((s) => s.token === token ? { ...s, ...row } : s); C.draw();
   }
   const WCH = { direct: "Direct", faire: "Faire", collective: "Shopify Collective", other: "Other" };
   function openWOrder(id) {
@@ -541,7 +550,7 @@ export function install(C) {
     openDrawer(`<div class="evtop"><div><h3>Shelf check <i>link</i>${tip("shelf")}</h3><div class="evsum">A private link for one shop. It works for 45 days with no sign-in and never shows your costs.</div></div>${xBtn}</div>
     <div class="row2"><label class="f">Shop<input id="scS"></label><label class="f">Their email (for your records)<input id="scE" type="email"></label></div>
     <label class="f">A thank-you to offer (optional)<input id="scT" placeholder="Free shipping on your next order"></label>
-    <h4>Products they carry</h4><div style="max-height:260px;overflow:auto">${S.prods.filter((p) => p.status !== "ARCHIVED").slice(0, 300).map((p) => `<label class="item" style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-sp="${esc(p.id)}" style="width:auto">${esc(p.product_title + (p.variant_title ? " · " + p.variant_title : ""))}</label>`).join("")}</div>
+    <h4>Products they carry</h4><div style="max-height:260px;overflow:auto">${stockedProducts(S.prods).slice(0, 300).map((p) => `<label class="item" style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-sp="${esc(p.id)}" style="width:auto">${esc(p.product_title + (p.variant_title ? " · " + p.variant_title : ""))}</label>`).join("")}</div>
     <div class="btns"><button class="btn" id="scGo">Make the link</button></div><div class="msg" id="scMsg"></div>`);
     $("scGo").onclick = async () => {
       if (demoNo("scMsg")) return;
