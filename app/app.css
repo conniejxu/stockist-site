@@ -176,3 +176,15 @@ button.chrow:hover{background:#FBF8F2}
 /* a drawer title that is someone's own name (a supplier, a product) reads better in sans than in upright serif */
 .evtop h3:not(:has(i)){font:600 22px/1.2 Inter,system-ui,sans-serif;letter-spacing:-.01em}
 .foot .tm{margin-top:6px}
+
+/* quick picks under every date field (datepicks.js), like the iPhone app's date sheet */
+.dpk{margin-top:6px;container-type:inline-size}
+.dpk-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+@container (min-width:360px){.dpk-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.dpk-pick{display:flex;flex-direction:column;align-items:center;gap:1px;padding:7px 4px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);cursor:pointer;font:inherit;line-height:1.25;min-width:0}
+.dpk-pick b{font-size:12px;font-weight:600;text-align:center;white-space:nowrap}
+.dpk-pick span{font-size:11px;color:var(--mute);font-variant-numeric:tabular-nums}
+.dpk-pick:hover{border-color:var(--mute)}
+.dpk-pick.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.dpk-pick.on span{color:var(--bg);opacity:.8}
+.dpk-clear{display:block;margin-top:6px;font-size:13px;color:var(--mute)}

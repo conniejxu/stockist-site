@@ -5,6 +5,7 @@ import { STAGES, MODES, spreadLanded, dutyEstimate, compareShippers, reorder, le
 import { install } from "./scope-web.js";
 import { installImport } from "./import-web.js";
 import { installChannels } from "./channels-web.js";
+import { installDatePicks } from "./datepicks.js";
 import { shopifyReturn, stripReturn } from "./channels-lib.js";
 import { replaceLines, isHidden, shownProducts, hiddenProducts, stockedProducts, pickerProducts, canDeleteLayer, cleanEmail, emailProblem, emailError } from "./manage-lib.js";
 // Plan prices: one constant, kept in prices.js so the home page's pricing section reads the same numbers.
@@ -330,6 +331,7 @@ const IM = installImport({ S, $, esc, today, canEdit, W, sb, call, load, draw })
 // Sales channels: Shopify stores, and Etsy, Amazon, Faire, and the rest from their sales reports (channels-web.js)
 async function switchBrand(id) { S.ws = id; localStorage.setItem("st.ws", id); await refreshMe(); S.view = "settings"; drawShell(); await load(); draw(); }
 const CH = installChannels({ S, $, esc, int, fmtDay, tip, openDrawer, closeDrawer, xBtn, canEdit, W, call, load, draw, switchBrand });
+installDatePicks();
 // "Add an Alibaba order": the order reader on its own, for the order PDF, a screenshot, or the pasted order email.
 function openAlibaba() { S.imFrom = "orders"; IM.start("read", ["read"], { ali: true }); go("import"); }
 $("evBg").onclick = (e) => { if (e.target === $("evBg")) closeDrawer(); };
