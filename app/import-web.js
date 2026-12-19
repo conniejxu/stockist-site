@@ -1,6 +1,7 @@
 // The Supplyist: the Import page. Reads a CSV or Excel file (or pasted rows), shows what would change, then saves.
 // Installed by app.js with a context of its helpers, like scope-web.js. The rules live in import-lib.js.
 import { SPECS, TYPES, MAX_ROWS, parseTable, template, autoMap, hasHeader, plan, summary } from "./import-lib.js";
+import { replaceLines } from "./manage-lib.js";
 
 // ---------- Excel (.xlsx): a zip of XML, read with the browser's own unzip. First sheet only. ----------
 async function inflate(bytes) {
@@ -170,19 +171,20 @@ export function installImport(C) {
       const row = { supplier, order_ref: ref, ordered_on: o.ordered_on, currency: o.currency };
       const extra = o.source_order_no ? { source: o.source, source_order_no: o.source_order_no } : {};
       let id = o.existing?.id;
+      const lines = o.lines.map((l) => ({ kind: l.kind, product_id: l.product_id ?? null, description: l.product_name ?? l.description, qty: l.qty, amount: l.amount }));
       // The source columns arrive with backend/import.sql; until then, save without them.
       const withExtra = async (mk) => { let r = await mk({ ...row, ...extra }); if (r.error && /source/.test(r.error.message) && Object.keys(extra).length) r = await mk(row); return r; };
       if (id) {
         const r = await withExtra((v) => sb.from("profitist_purchases").update(v).eq("id", id)); if (r.error) return stop(r.error.message);
-        const x = await sb.from("profitist_purchase_lines").delete().eq("purchase_id", id); if (x.error) return stop(x.error.message);
+        const err = await replaceLines(sb, id, lines); if (err) return stop(err);
       } else {
         const base = { workspace_id: S.ws, platform: "manual", fx_to_usd: 1, ...(W()?.is_home ? { entity_id: "fur_elise" } : {}) };
         const r = await withExtra((v) => sb.from("profitist_purchases").insert({ ...v, ...base }).select("id").single()); if (r.error) return stop(r.error.message);
         id = r.data.id;
         await sb.from("profitist_journey").insert({ purchase_id: id });
+        const x = await sb.from("profitist_purchase_lines").insert(lines.map((l) => ({ ...l, purchase_id: id })));
+        if (x.error) return stop(x.error.message);
       }
-      const x = await sb.from("profitist_purchase_lines").insert(o.lines.map((l) => ({ purchase_id: id, kind: l.kind, product_id: l.product_id ?? null, description: l.product_name ?? l.description, qty: l.qty, amount: l.amount })));
-      if (x.error) return stop(x.error.message);
     } catch { return stop("Network problem. Try again."); }
     Object.assign(D, { busy: false, order: null, done: `Saved ${ref || "the order"} from ${supplier}. It's under Orders.` });
     await C.load(); C.draw();
@@ -252,7 +254,7 @@ export function installImport(C) {
       let id = d.id;
       if (id) {
         const r = await sb.from("profitist_purchases").update(d.row).eq("id", id); if (fail(r)) return fail(r);
-        const x = await sb.from("profitist_purchase_lines").delete().eq("purchase_id", id); if (fail(x)) return fail(x);
+        return await replaceLines(sb, id, d.lines);
       } else {
         const row = { ...d.row, workspace_id: ws, platform: "manual" };
         if (W()?.is_home) row.entity_id = "fur_elise";

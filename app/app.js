@@ -6,6 +6,7 @@ import { install } from "./scope-web.js";
 import { installImport } from "./import-web.js";
 import { installChannels } from "./channels-web.js";
 import { shopifyReturn, stripReturn } from "./channels-lib.js";
+import { replaceLines, isHidden, shownProducts, hiddenProducts, stockedProducts, pickerProducts, canDeleteLayer, cleanEmail, emailProblem, emailError } from "./manage-lib.js";
 // Plan prices: one constant, kept in prices.js so the home page's pricing section reads the same numbers.
 import { PRICES, PLAN_LINES, TRACKING_LIVE, price, yearlySavingPercent } from "./prices.js";
 
@@ -52,6 +53,7 @@ const TIPS = {
   supplier_link: ["Supplier link", "A private link your factory opens with no sign-in. They can mark the order ready or shipped and add carton sizes and tracking. They never see your costs."],
   open: ["Open orders", "Orders still being made or on the way. Once an order is selling or sold out, it no longer counts toward your plan."],
   team: ["Team seats", "On Pro, teammates or a sourcing agent can sign in to follow orders and add updates. Only owners and admins see and edit costs."],
+  hidden: ["Hidden products", "Products you no longer sell. They stay off Stock and the product pickers, past orders and costs keep them, and you can show one again any time."],
   estimate: ["Estimate", "Until every freight, duty, and fee bill is in, landed cost uses what's known so far. Mark the bills in to make it final."],
 };
 const tip = (k) => `<button class="tip" data-tip="${k}" aria-label="What is ${esc(TIPS[k]?.[0] ?? k)}?">i</button>`;
@@ -427,7 +429,7 @@ function wireOrders() {
 
 // ---------- order lines ----------
 const LKINDS = [["product", "Product"], ["freight", "Freight"], ["duty", "Duty"], ["fees", "Fees"], ["sample", "Samples"], ["packaging", "Packaging"], ["other", "Other"]], LKIND = Object.fromEntries(LKINDS);
-const lineProdOpts = (sel) => `<option value="">Pick a product</option>` + S.prods.map((p) => `<option value="${esc(p.id)}" ${p.id === sel ? "selected" : ""}>${esc(p.product_title + (p.variant_title ? " · " + p.variant_title : ""))}</option>`).join("");
+const lineProdOpts = (sel) => `<option value="">Pick a product</option>` + pickerProducts(S.prods, sel).map((p) => `<option value="${esc(p.id)}" ${p.id === sel ? "selected" : ""}>${esc(p.product_title + (p.variant_title ? " · " + p.variant_title : ""))}</option>`).join("");
 const lineName = (l) => l.kind === "product" ? (prodName(l.product_id) || l.description || "Product") : (l.description || LKIND[l.kind] || "Line");
 const lineMoney = (n, cy) => cy && cy !== "USD" ? esc(cy) + " " + (Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : usd(n, 2);
 // What a line saves as. A carton volume (cbm) on the line is kept whenever lines are written again.
@@ -440,9 +442,7 @@ async function saveLine(bid, i, row) {
   if (!old) r = await sb.from(T).insert(row);
   else if (old.id) r = row ? await sb.from(T).update(row).eq("id", old.id) : await sb.from(T).delete().eq("id", old.id);
   else {
-    const next = all.flatMap((x, k) => k !== i ? [lineRow(x, bid)] : row ? [row] : []);
-    r = await sb.from(T).delete().eq("purchase_id", bid);
-    if (!r.error && next.length) r = await sb.from(T).insert(next);
+    return await replaceLines(sb, bid, all.flatMap((x, k) => k !== i ? [lineRow(x, bid)] : row ? [row] : [])) || null;
   }
   return r.error ? r.error.message : null;
 }
@@ -499,9 +499,9 @@ function openNewOrder(bid) {
         draw(); openOrder(did); return;
       }
       let id = bid;
-      if (bid) { const { workspace_id, platform, ...upd } = row; const r = await sb.from("profitist_purchases").update(upd).eq("id", bid); if (r.error) return $("oMsg").textContent = r.error.message; await sb.from("profitist_purchase_lines").delete().eq("purchase_id", bid); }
+      if (bid) { const { workspace_id, platform, ...upd } = row; const r = await sb.from("profitist_purchases").update(upd).eq("id", bid); if (r.error) return $("oMsg").textContent = r.error.message; const err = await replaceLines(sb, bid, lines); if (err) return $("oMsg").textContent = err; }
       else { const r = await sb.from("profitist_purchases").insert(row).select("id").single(); if (r.error) return $("oMsg").textContent = r.error.message; id = r.data.id; await sb.from("profitist_journey").insert({ purchase_id: id }); }
-      if (lines.length) { const r = await sb.from("profitist_purchase_lines").insert(lines.map((l) => ({ ...l, purchase_id: id }))); if (r.error) return $("oMsg").textContent = r.error.message; }
+      if (!bid && lines.length) { const r = await sb.from("profitist_purchase_lines").insert(lines.map((l) => ({ ...l, purchase_id: id }))); if (r.error) return $("oMsg").textContent = r.error.message; }
       await load(); draw(); openOrder(id);
     };
     // Deleting keeps the row as canceled, which takes the order, its lines, payments, and checks out of every list and total.
@@ -593,7 +593,7 @@ function vStock() {
     const st = jOf(b.id).stage; if (!OPEN.includes(st)) continue;
     for (const l of linesOf(b.id)) if (l.kind === "product" && l.product_id) { const m = st === "production" || st === "ready" ? making : way; m.set(l.product_id, (m.get(l.product_id) ?? 0) + Number(l.qty || 0)); }
   }
-  const rows = S.prods.filter((p) => String(p.status).toUpperCase() !== "ARCHIVED").map((p) => {
+  const rows = stockedProducts(S.prods).map((p) => {
     const k = String(p.shopify_variant_id).startsWith("manual:") ? "" : p.shopify_variant_id, d = k ? P.daily(k) : 0, oh = Number(p.on_hand) || 0;
     return { p, d, oh, make: making.get(p.id) ?? 0, way: way.get(p.id) ?? 0, ch: P.channels(k), r: reorder({ onHand: oh, inbound: (making.get(p.id) ?? 0) + (way.get(p.id) ?? 0), dailySales: d, leadDays: lead }) };
   }).filter((x) => x.d > 0 || x.make || x.way || x.oh);
@@ -611,11 +611,15 @@ function vStock() {
 function vProducts() {
   const head = `<h2 class="sec">Your <i>products</i></h2><p class="sub">${W()?.is_home ? `These come from your stores through The Profitist${tip("profitist")}.` : "Add the products you order from suppliers. Then set each one's on-hand count and monthly pace in Reorders."}</p>${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addProd">Add a product</button><button class="btn ghost" id="impProds">Import products</button></div>` : ""}`;
   if (!S.prods.length) return head + `<div class="card empty"><h3>No products <i>yet</i></h3>Add one, then use it on a supplier order.</div>`;
-  return head + `<div class="card tw"><table><tr><th>Product</th><th>SKU</th>${isTeam() ? "" : `<th class="num">Price</th>`}<th class="num">In stock</th>${isTeam() ? "" : `<th>HTS code${tip("hts")}</th>`}</tr>${S.prods.slice(0, 400).map((p) => `<tr data-open="product:${esc(p.id)}"><td>${esc(p.product_title)}<small>${esc(p.variant_title || "")}</small></td><td>${esc(p.sku || "")}</td>${isTeam() ? "" : `<td class="num">${p.price != null ? usd(p.price, 2) : ""}</td>`}<td class="num">${((v) => v != null ? int(v) : "")(X.usesTyped(p) ? X.typedOnHand(p.id) : p.on_hand)}</td>${isTeam() ? "" : `<td>${esc(htsOf(p.id)?.hts_code ?? "")}</td>`}</tr>`).join("")}</table></div>`;
+  const shown = shownProducts(S.prods), hidden = hiddenProducts(S.prods);
+  const table = (list) => `<div class="card tw"><table><tr><th>Product</th><th>SKU</th>${isTeam() ? "" : `<th class="num">Price</th>`}<th class="num">In stock</th>${isTeam() ? "" : `<th>HTS code${tip("hts")}</th>`}</tr>${list.slice(0, 400).map((p) => `<tr data-open="product:${esc(p.id)}"><td>${esc(p.product_title)}<small>${esc(p.variant_title || "")}</small></td><td>${esc(p.sku || "")}</td>${isTeam() ? "" : `<td class="num">${p.price != null ? usd(p.price, 2) : ""}</td>`}<td class="num">${((v) => v != null ? int(v) : "")(X.usesTyped(p) ? X.typedOnHand(p.id) : p.on_hand)}</td>${isTeam() ? "" : `<td>${esc(htsOf(p.id)?.hts_code ?? "")}</td>`}</tr>`).join("")}</table></div>`;
+  return head + (shown.length ? table(shown) : `<div class="card empty"><h3>Every product is <i>hidden</i></h3>Open one under Show hidden to bring it back.</div>`)
+    + (hidden.length ? `<p class="note" style="margin:0 0 14px"><button class="link" id="pShowHidden" aria-expanded="${!!S.showHidden}">${S.showHidden ? "Hide the hidden products" : `Show hidden (${int(hidden.length)})`}</button>${tip("hidden")}</p>${S.showHidden ? table(hidden) : ""}` : "");
 }
 function wireProducts() {
   if ($("addProd")) $("addProd").onclick = () => openProduct();
   if ($("impProds")) $("impProds").onclick = () => openImport("products", "products", ["products"]);
+  if ($("pShowHidden")) $("pShowHidden").onclick = () => { S.showHidden = !S.showHidden; draw(); };
 }
 function openProduct(id) {
   const p = id ? S.prods.find((x) => x.id === id) : { product_title: "", variant_title: "", sku: "", price: "" };
@@ -624,13 +628,29 @@ function openProduct(id) {
   <label class="f">Name<input id="pT" value="${esc(p.product_title)}" ${manual ? "" : "disabled"}></label>
   <div class="row2"><label class="f">Variant<input id="pV" value="${esc(p.variant_title ?? "")}" ${manual ? "" : "disabled"}></label><label class="f">SKU<input id="pS" value="${esc(p.sku ?? "")}" ${manual ? "" : "disabled"}></label></div>
   ${isTeam() ? "" : `<label class="f">Selling price ($)<input id="pP" type="number" step="0.01" min="0" value="${p.price ?? ""}" ${manual ? "" : "disabled"}></label>`}
-  <div class="btns">${manual && canEdit() ? `<button class="btn" id="pSave">Save</button>` : ""}${id && !isTeam() ? `<button class="btn ghost" id="pHts">Set duty code</button>` : ""}</div><div class="msg" id="pMsg"></div>`);
+  <div class="btns">${manual && canEdit() ? `<button class="btn" id="pSave">Save</button>` : ""}${id && !isTeam() ? `<button class="btn ghost" id="pHts">Set duty code</button>` : ""}</div><div class="msg" id="pMsg"></div><div id="pHideBox"></div>`);
+  if (id && canEdit()) hideBox(id);
   if ($("pHts")) $("pHts").onclick = () => openHts(id);
   if ($("pSave")) $("pSave").onclick = async () => {
     if (S.demo) return $("pMsg").textContent = "In sample mode nothing is saved.";
     const r = await call({ action: "product_save", workspace_id: S.ws, id: id || undefined, product_title: $("pT").value, variant_title: $("pV").value, sku: $("pS").value, price: $("pP").value === "" ? null : Number($("pP").value) });
     if (r.error) return $("pMsg").textContent = r.error;
     await load(); draw(); closeDrawer();
+  };
+}
+// Hide a product you no longer sell, or show it again (owners and admins). Only this part of the drawer is drawn again,
+// so anything typed above it stays.
+function hideBox(id) {
+  const box = $("pHideBox"), off = isHidden(S.prods.find((x) => x.id === id));
+  box.innerHTML = `<div class="btns del"><button class="btn ghost" id="pHide">${off ? "Show product" : "Hide product"}</button></div>${off ? `<p class="note">Hidden: it's off Stock and new orders, and still on past ones.</p>` : ""}`;
+  $("pHide").onclick = async () => {
+    if (!off && !confirm(`Hide ${prodName(id)}? It leaves Stock and the product pickers. Past orders and costs keep it, and you can bring it back under Show hidden on Products.`)) return;
+    $("pHide").disabled = true; $("pMsg").textContent = "";
+    if (!S.demo) { const r = await call({ action: "product_hide", workspace_id: S.ws, product_id: id, hidden: !off }); if (r.error) { $("pHide").disabled = false; return $("pMsg").textContent = r.error; } }
+    S.prods = S.prods.map((x) => x.id === id ? { ...x, hidden_at: off ? null : new Date().toISOString() } : x);
+    draw();
+    if (!box.isConnected) return; // another drawer opened meanwhile
+    hideBox(id); $("pMsg").textContent = off ? "It's back on Stock and in the product pickers." : "Hidden. It's under Show hidden on Products.";
   };
 }
 
@@ -674,11 +694,25 @@ function openLayers() {
   const drawIt = () => {
     openDrawer(`<div class="evtop"><div><h3>Duty <i>layers</i></h3><div class="evsum">Extra duties on top of the base rate${tip("layers")}. We keep the shared ones current; add your own if your broker tells you about another.</div></div>${xBtn}</div>
     ${shared.map((l) => `<div class="item">${esc(l.label)} · ${pct(l.rate)}<small>Kept by The Supplyist · checked ${fmtDay(l.checked_on)}${l.source_url ? ` · <a href="${esc(l.source_url)}" target="_blank" rel="noopener">source</a>` : ""}</small></div>`).join("")}
-    ${L.map((l, i) => `<div class="item" data-li="${i}"><div class="row2" style="margin-top:0"><label class="f">Name<input data-f="label" value="${esc(l.label)}"></label><label class="f">Rate (%)<input data-f="rate" type="number" step="0.1" value="${Math.round(Number(l.rate) * 1000) / 10}"></label></div><div class="row2"><label class="f">Codes starting with (blank for all)<input data-f="hts_prefix" value="${esc(l.hts_prefix ?? "")}"></label><label class="f">Country<input data-f="origin" value="${esc(l.origin ?? "CN")}"></label></div><div class="row2"><label class="f">Starts<input data-f="starts_on" type="date" value="${l.starts_on ?? ""}"></label><label class="f">Ends<input data-f="ends_on" type="date" value="${l.ends_on ?? ""}"></label></div><label class="f">Source link<input data-f="source_url" value="${esc(l.source_url ?? "")}"></label></div>`).join("")}
+    ${L.map((l, i) => `<div class="item" data-li="${i}"><div class="row2" style="margin-top:0"><label class="f">Name<input data-f="label" value="${esc(l.label)}"></label><label class="f">Rate (%)<input data-f="rate" type="number" step="0.1" value="${Math.round(Number(l.rate) * 1000) / 10}"></label></div><div class="row2"><label class="f">Codes starting with (blank for all)<input data-f="hts_prefix" value="${esc(l.hts_prefix ?? "")}"></label><label class="f">Country<input data-f="origin" value="${esc(l.origin ?? "CN")}"></label></div><div class="row2"><label class="f">Starts<input data-f="starts_on" type="date" value="${l.starts_on ?? ""}"></label><label class="f">Ends<input data-f="ends_on" type="date" value="${l.ends_on ?? ""}"></label></div><label class="f">Source link<input data-f="source_url" value="${esc(l.source_url ?? "")}"></label>${!l.id || S.demo || canDeleteLayer(l, S.ws) ? `<button class="link" data-ldel="${i}" style="font-size:13px;margin-top:6px">${l.id ? "Delete layer" : "Remove this layer"}</button>` : ""}</div>`).join("")}
     <div class="btns"><button class="btn ghost" id="lAdd">Add a layer</button><button class="btn" id="lSave">Save, checked today</button></div><div class="msg" id="lMsg"></div>`);
     $("lAdd").onclick = () => { keep(); L.push({ label: "", origin: "CN", hts_prefix: "", rate: 0, starts_on: today() }); drawIt(); };
+    // Your own layers only. One that isn't saved yet just leaves the list.
+    $("ev").querySelectorAll("[data-ldel]").forEach((el) => el.onclick = async () => {
+      keep();
+      const i = +el.dataset.ldel, l = L[i];
+      if (l.id) {
+        if (!confirm(`Delete ${l.label || "this layer"}? Duty estimates stop counting it. This can't be undone.`)) return;
+        el.disabled = true;
+        const err = await save("profitist_duty_layers", (t) => t.delete().eq("id", l.id).eq("workspace_id", S.ws));
+        if (err) { el.disabled = false; return $("lMsg").textContent = err; }
+        S.layers = S.layers.filter((x) => x.id !== l.id); draw();
+      }
+      L.splice(i, 1); drawIt(); if (l.id) $("lMsg").textContent = "Deleted.";
+    });
     $("lSave").onclick = async () => {
       keep();
+      if (S.demo) S.layers = L.filter((x) => x.label).map((l, k) => ({ ...l, id: l.id ?? "l" + Date.now() + "-" + k, checked_on: today() }));
       if (!S.demo) for (const l of L.filter((x) => x.label)) {
         const { id, created_at, ...x } = { ...l, rate: Number(l.rate) || 0, starts_on: l.starts_on || null, ends_on: l.ends_on || null, checked_on: today(), workspace_id: S.ws };
         const q = id ? await sb.from("profitist_duty_layers").update(x).eq("id", id) : await sb.from("profitist_duty_layers").insert(x);
@@ -838,23 +872,26 @@ const SUITE = [
 function vSettings() {
   const w = W() ?? { plan: "free", role: "owner", name: "Sample brand" };
   const cols = ["free", "starter", "growth", "pro"];
+  // The filled column is the brand's own plan once it pays. On Free it's Growth, the plan we suggest above.
+  const fill = cols.indexOf(PAID.includes(w.plan) ? w.plan : "growth");
   const cell = (v) => v === "yes" ? `<span class="yes">✓</span>` : v ? esc(v) : `<span style="color:var(--line)">–</span>`;
   const myRole = { owner: "Owner", admin: "Admin", team: "Team" };
   return `<h2 class="sec">Plan and <i>settings</i></h2><p class="sub">${esc(w.name)} is on the ${PLAN_NAME[w.plan] ?? "Free"} plan${w.is_home ? `, included with The Profitist${tip("profitist")}` : ""}. You're ${w.role === "admin" ? "an" : "the"} ${myRole[w.role]?.toLowerCase() ?? "owner"}.</p>
   ${CH.card()}
   ${planCards(w)}
-  <div class="card tw"><table class="plans"><tr><th></th>${cols.map((c, i) => `<th class="${i === 3 ? "top-plan" : ""}">${PLAN_NAME[c]}${w.plan === c ? `<br><span class="pill kraft">Yours</span>` : ""}</th>`).join("")}</tr>${PLANS.map((r) => `<tr><td>${esc(r[0])}${r[0] === "Open orders" ? tip("open") : r[0] === "Team seats" ? tip("team") : ""}</td>${r.slice(1).map((v) => `<td>${cell(v)}</td>`).join("")}</tr>`).join("")}</table>
+  <div class="card tw"><table class="plans"><tr><th></th>${cols.map((c, i) => `<th class="${i === 3 ? "top-plan" : ""}${i === fill ? " fill" : ""}">${PLAN_NAME[c]}${w.plan === c ? `<br><span class="pill kraft">Yours</span>` : ""}</th>`).join("")}</tr>${PLANS.map((r) => `<tr><td>${esc(r[0])}${r[0] === "Open orders" ? tip("open") : r[0] === "Team seats" ? tip("team") : ""}</td>${r.slice(1).map((v, i) => `<td${i === fill ? ` class="fill"` : ""}>${cell(v)}</td>`).join("")}</tr>`).join("")}</table>
   <p class="note">The Free plan stays free.</p></div>
   ${w.plan === "pro" && canEdit() && !S.demo ? `<div class="card"><b>Team${tip("team")}</b>
-    ${S.members.map((m) => `<div class="item">${m.user_id === S.user?.id ? "You" : "Teammate"} · ${myRole[m.role]}${w.role === "owner" && m.user_id !== S.user?.id ? ` <button class="link" data-rm="${esc(m.user_id)}">Remove</button>` : ""}</div>`).join("")}
-    ${S.invites.map((i) => `<div class="item">${esc(i.email)} · ${myRole[i.role]}<small>Invited, joins at first sign-in</small></div>`).join("")}
+    ${S.members.map((m) => `<div class="item">${m.user_id === S.user?.id ? "You" : "Teammate"} · ${w.role === "owner" && m.user_id !== S.user?.id && m.role !== "owner" ? `<select data-role="${esc(m.user_id)}" aria-label="Role" style="width:auto;padding:5px 8px;margin:0 6px">${["team", "admin"].map((r) => `<option value="${r}" ${m.role === r ? "selected" : ""}>${myRole[r]}</option>`).join("")}</select>` : myRole[m.role]}${w.role === "owner" && m.user_id !== S.user?.id ? ` <button class="link" data-rm="${esc(m.user_id)}">Remove</button>` : ""}</div>`).join("")}
+    ${S.invites.map((i) => `<div class="item">${esc(i.email)} · ${myRole[i.role]} <button class="link" data-inv="${esc(i.id)}">Cancel invite</button><small>Invited, joins at first sign-in</small></div>`).join("")}
     <div class="row2"><input id="invEm" type="email" placeholder="Their email"><select id="invRole"><option value="team">Team: follows orders, adds updates</option><option value="admin">Admin: also sees and edits costs</option></select></div><div class="btns"><button class="btn ghost" id="invGo">Invite</button></div><div class="msg" id="invMsg"></div></div>` : ""}
   ${canEdit() && !S.demo ? `<div class="card"><b>Brand name</b><input id="wsRename" maxlength="80" value="${esc(w.name)}" aria-label="Brand name" style="margin-top:10px"><div class="btns"><button class="btn ghost" id="wsRenameGo">Save name</button></div><div class="msg" id="wsRenameMsg"></div></div>` : ""}
   ${canEdit() && !isTeam() ? `<div class="card"><b>Import from a file</b><p class="note" style="margin-top:4px">Bring in partners, payments, and factory quotes from a spreadsheet. Products and supplier orders work here too.</p><div class="btns"><button class="btn ghost" id="imOpen">Import from a file</button></div></div>` : ""}
   <div class="card"><b>More from us</b><div class="suite" style="margin-top:10px">${SUITE.map(([n, l, u, t]) => `<a href="${u}" target="_blank" rel="noopener"><b>${esc(n)}${t ? tip(t) : ""}</b><span>${esc(l)}</span></a>`).join("")}</div></div>
-  ${S.demo ? "" : `<div class="card"><b>Your account</b>
+  ${S.demo ? `<div class="card"><b>Your account</b><div class="btns"><button class="btn ghost" id="emChange">Change email</button><button class="btn ghost danger" id="delAcct">Delete account</button></div></div>` : `<div class="card"><b>Your account</b>
+    <div class="item" style="overflow-wrap:anywhere">Email<small>${esc(S.user?.email ?? "")}</small></div>
     <div class="item">Two-step sign-in<small id="mfaState">Checking…</small></div>
-    <div class="btns"><button class="btn ghost hide" id="mfaAdd">Add an authenticator</button><button class="btn ghost hide" id="mfaDel">Remove the authenticator</button><button class="btn ghost danger" id="delAcct">Delete account</button></div><div class="msg" id="acctMsg"></div></div>`}
+    <div class="btns"><button class="btn ghost" id="emChange">Change email</button><button class="btn ghost hide" id="mfaAdd">Add an authenticator</button><button class="btn ghost hide" id="mfaDel">Remove the authenticator</button><button class="btn ghost danger" id="delAcct">Delete account</button></div><div class="msg" id="acctMsg"></div></div>`}
   <div class="card"><div class="btns" style="margin:0"><button class="btn ghost" id="wnOpen">What's new</button><a class="btn ghost" href="mailto:hello@thesupplyist.app" style="text-decoration:none">Write to us</a>${S.demo ? "" : `<button class="btn ghost" id="signOut">Sign out</button>`}</div></div>`;
 }
 function wireSettings() {
@@ -871,7 +908,8 @@ function wireSettings() {
   };
   $("view").querySelectorAll("[data-choose]").forEach((el) => el.onclick = () => go(el, { action: "checkout", plan: el.dataset.choose, period: S.period }));
   if ($("plManage")) $("plManage").onclick = () => go($("plManage"), { action: "portal" });
-  if ($("delAcct")) { $("delAcct").onclick = openDeleteAccount; $("mfaAdd").onclick = openMfaEnroll; $("mfaDel").onclick = openMfaRemove; drawMfaState(); }
+  $("emChange").onclick = openChangeEmail; $("delAcct").onclick = openDeleteAccount;
+  if ($("mfaAdd")) { $("mfaAdd").onclick = openMfaEnroll; $("mfaDel").onclick = openMfaRemove; drawMfaState(); }
   if ($("wsRenameGo")) $("wsRenameGo").onclick = async () => {
     const btn = $("wsRenameGo"); btn.disabled = true; $("wsRenameMsg").textContent = "";
     const r = await call({ action: "workspace_rename", workspace_id: S.ws, name: $("wsRename").value });
@@ -883,6 +921,22 @@ function wireSettings() {
   if ($("signOut")) $("signOut").onclick = async () => { await sb.auth.signOut({ scope: "local" }); localStorage.removeItem("st.ws"); location.reload(); };
   if ($("invGo")) $("invGo").onclick = async () => { const r = await call({ action: "invite", workspace_id: S.ws, email: $("invEm").value, role: $("invRole").value }); $("invMsg").textContent = r.error ?? r.note; if (!r.error) { await load(); draw(); } };
   $("view").querySelectorAll("[data-rm]").forEach((el) => el.onclick = async () => { if (!confirm("Remove this person from the brand?")) return; const r = await call({ action: "member_remove", workspace_id: S.ws, user_id: el.dataset.rm }); if (r.error) return alert(r.error); await load(); draw(); });
+  $("view").querySelectorAll("[data-inv]").forEach((el) => el.onclick = async () => {
+    const i = S.invites.find((x) => x.id === el.dataset.inv);
+    if (!i || !confirm(`Cancel the invite for ${i.email}? They won't be able to join with it.`)) return;
+    el.disabled = true;
+    const r = await call({ action: "invite_cancel", workspace_id: S.ws, invite_id: i.id });
+    if (r.error) { el.disabled = false; return $("invMsg").textContent = r.error; }
+    S.invites = S.invites.filter((x) => x.id !== i.id); draw(); $("invMsg").textContent = "Invite canceled.";
+  });
+  // The owner makes a teammate an admin, or back to team. The server checks who's asking.
+  $("view").querySelectorAll("[data-role]").forEach((el) => el.onchange = async () => {
+    const uid = el.dataset.role, role = el.value;
+    el.disabled = true;
+    const r = await call({ action: "member_role", workspace_id: S.ws, user_id: uid, role });
+    if (!r.error) S.members = S.members.map((m) => m.user_id === uid ? { ...m, role } : m);
+    draw(); $("invMsg").textContent = r.error ?? "Role changed.";
+  });
 }
 
 // ---------- your account: two-step sign-in and deleting the account ----------
@@ -930,7 +984,29 @@ async function openMfaRemove() {
     closeDrawer(); drawMfaState(); $("acctMsg").textContent = "Two-step sign-in is off.";
   };
 }
+// The new email only takes over once its link is opened, so a typo never locks anyone out.
+function openChangeEmail() {
+  const top = (sum) => `<div class="evtop"><div><h3>Your <i>email</i></h3><div class="evsum">${sum}</div></div>${xBtn}</div>`;
+  if (S.demo) return openDrawer(top("This is sample data, so there's no email to change."));
+  openDrawer(`${top("The new email signs you in from then on, on every device. We send a link to confirm it first.")}
+  <div class="item">Current email<small style="overflow-wrap:anywhere">${esc(S.user?.email ?? "")}</small></div>
+  <label class="f">New email<input id="ceNew" type="email" autocomplete="email" placeholder="you@yourbrand.com"></label>
+  <p class="note">It's also how you sign in to any of our other apps you use with this account, so it changes there too.</p>
+  <div class="btns"><button class="btn" id="ceGo">Send a link to confirm</button></div><div class="msg" id="ceMsg"></div>`);
+  $("ceNew").onkeydown = (e) => { if (e.key === "Enter" && !$("ceGo").disabled) $("ceGo").click(); };
+  $("ceGo").onclick = async () => {
+    const email = cleanEmail($("ceNew").value), bad = emailProblem(email, S.user?.email);
+    if (bad) return $("ceMsg").textContent = bad;
+    $("ceGo").disabled = true; $("ceMsg").textContent = "Sending…";
+    const { error } = await sb.auth.updateUser({ email }, { emailRedirectTo: "https://thesupplyist.app/app/" });
+    if (!$("ceGo")) return;
+    if (error) { $("ceGo").disabled = false; return $("ceMsg").textContent = emailError(error); }
+    openDrawer(`${top("Check your inbox to finish.")}
+    <div class="item" style="overflow-wrap:anywhere">Check ${esc(email)} for a link to confirm. If one comes to your current email too, open both. Until then, keep signing in with the email you use now.</div>`);
+  };
+}
 async function openDeleteAccount() {
+  if (S.demo) return openDrawer(`<div class="evtop"><div><h3>Delete your <i>account</i></h3><div class="evsum">This is sample data, so there's no account to delete.</div></div>${xBtn}</div>`);
   const ask = await needsMfa();
   openDrawer(`<div class="evtop"><div><h3>Delete your <i>account</i></h3><div class="evsum">This can't be undone.</div></div>${xBtn}</div>
   <div class="item">We'll delete the brands you own and everything in them: orders, products, costs, partners, bills, and history. Teammates lose access to those brands too.</div>
