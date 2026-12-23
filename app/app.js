@@ -374,7 +374,7 @@ function draw() {
   v.innerHTML = subNav() + (S.view === "orders" || S.view === "stock" ? setupCard() : "") + (views[S.view] ?? vOrders)();
   v.querySelectorAll("[data-open]").forEach((el) => el.onclick = () => {
     const [k, id] = el.dataset.open.split(":");
-    ({ order: openOrder, hts: openHts, partner: openPartner, product: openProduct, fquote: openFreight })[k]?.(id);
+    ({ order: openOrder, hts: openHts, partner: openPartnerView, product: openProduct, fquote: openFreight })[k]?.(id);
   });
   ({ orders: wireOrders, ship: wireShip, pl: wirePL, people: wirePeople, settings: wireSettings, products: wireProducts, duties: wireDuties, ...X.wires, import: IM.wire })[S.view]?.();
   if (S.view === "orders") X.wireNeeds();
@@ -823,7 +823,7 @@ function vPeople() {
   };
   const known = new Set(S.partners.map((p) => p.name.toLowerCase()));
   const unlisted = [...new Set(live().map((b) => b.supplier).filter((s) => s && !known.has(s.toLowerCase())))];
-  return `<h2 class="sec">Your <i>people</i></h2><p class="sub">Factories, trading companies, agents, forwarders, and 3PLs${tip("3pl")}: who made what, what they charged, and how long their orders took.</p>
+  return `<h2 class="sec">Your <i>people</i></h2><p class="sub">Factories, trading companies, agents, forwarders, and 3PLs${tip("3pl")}: who made what, what they charged, and how long their orders took. Click one to see its orders.</p>
   ${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addP">Add a partner</button><button class="btn ghost" id="aliOrder">Add an Alibaba order</button>${tip("alibaba")}</div>` : ""}
   ${S.partners.length ? `<div class="card tw"><table><tr><th>Name</th><th>Kind</th><th>Where</th><th class="num">Orders</th>${canEdit() ? `<th class="num">Spent</th>` : ""}<th class="num">Days to arrive</th><th class="num">Score${tip("score")}</th></tr>${S.partners.map((p) => { const s = stats(p); return `<tr data-open="partner:${esc(p.id)}"><td>${esc(p.name)}<small>${esc(p.makes || "")}</small></td><td>${esc(PKIND[p.kind] ?? p.kind)}</td><td>${esc([p.city, p.country].filter(Boolean).join(", "))}</td><td class="num">${s.n || ""}</td>${canEdit() ? `<td class="num">${s.spent ? usd(s.spent) : ""}</td>` : ""}<td class="num">${s.lead ?? ""}</td><td class="num">${(() => { const sc = X.partnerScore(p); return sc == null ? "" : sc; })()}</td></tr>`; }).join("")}</table></div>` : `<div class="card empty"><h3>No partners <i>yet</i></h3>Add the factories and forwarders you work with.</div>`}
   ${unlisted.length && canEdit() ? `<p class="note">Suppliers on your orders that aren't listed yet: ${unlisted.slice(0, 12).map((s) => `<button class="link" data-newp="${esc(s)}">${esc(s)}</button>`).join(", ")}</p>` : ""}`;
@@ -832,6 +832,32 @@ function wirePeople() {
   if ($("addP")) $("addP").onclick = () => openPartner();
   if ($("aliOrder")) $("aliOrder").onclick = openAlibaba;
   $("view").querySelectorAll("[data-newp]").forEach((el) => el.onclick = () => openPartner("new:" + el.dataset.newp));
+}
+// One partner: their orders with you (newest first), spend, time to arrive, score, and samples. Same match as the list.
+// Team members see counts and stages, never money. Edit opens the partner form.
+function openPartnerView(id) {
+  const p = partner(id);
+  if (!p) return openPartner(id);
+  const bs = live().filter((b) => jOf(b.id).factory_id === p.id || jOf(b.id).forwarder_id === p.id || (b.supplier && b.supplier.toLowerCase() === p.name.toLowerCase()))
+    .sort((a, b) => String(b.ordered_on ?? "").localeCompare(String(a.ordered_on ?? "")));
+  const spent = bs.reduce((a, b) => a + linesOf(b.id).reduce((x, l) => x + Number(l.amount || 0), 0) * (Number(b.fx_to_usd) || 1), 0);
+  const lead = bs.some((b) => b.received_on) ? leadTime(bs, null) : null;
+  const score = X.partnerScore(p);
+  const samples = (S.samples ?? []).filter((s) => s.partner_id === p.id);
+  const where = [PKIND[p.kind] ?? p.kind, [p.city, p.country].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
+  const rows = bs.map((b) => {
+    const j = jOf(b.id), u = linesOf(b.id).filter((l) => l.kind === "product").reduce((a, l) => a + Number(l.qty || 0), 0);
+    const tot = linesOf(b.id).reduce((x, l) => x + Number(l.amount || 0), 0) * (Number(b.fx_to_usd) || 1);
+    return `<tr data-po="${esc(b.id)}" style="cursor:pointer"><td>${fmtDay(b.ordered_on)}<small>${esc(b.order_ref || "")}</small></td><td>${stagePill(j.stage)}</td><td class="num" data-l="Units">${int(u)}</td>${canEdit() ? `<td class="num" data-l="Total">${usd(tot)}</td>` : ""}</tr>`;
+  }).join("");
+  openDrawer(`<div class="evtop"><div><h3>${esc(p.name)}</h3><div class="evsum">${esc(where)}${p.makes ? "<br>" + esc(p.makes) : ""}</div></div>${xBtn}</div>
+  <div class="kpis"><div class="kpi"><b>${int(bs.length)}</b><span>Orders</span></div>${canEdit() && spent ? `<div class="kpi"><b>${usd(spent)}</b><span>Spent with them</span></div>` : ""}${lead != null ? `<div class="kpi"><b>${lead} days</b><span>Order to arrival</span></div>` : ""}<div class="kpi"><b>${score == null ? "Not yet" : score}</b><span>Score${tip("score")}</span></div></div>
+  <h4>Their orders</h4>${bs.length ? `<div class="card tw"><table class="rt"><tr><th>Ordered</th><th>Where it is</th><th class="num">Units</th>${canEdit() ? `<th class="num">Total</th>` : ""}</tr>${rows}</table></div>` : `<p class="note">No orders with them yet. Orders show here when this partner is the supplier, factory, or forwarder.</p>`}
+  ${samples.length ? `<h4>Samples</h4><div class="card tw"><table class="rt">${samples.map((s) => `<tr><td>${esc(s.item || "Sample")}<small>${fmtDay(s.received_on || s.requested_on)}</small></td><td class="num">${s.rating ? s.rating + " of 5" : ""}</td></tr>`).join("")}</table></div>` : ""}
+  ${p.contact || p.notes ? `<div>${p.contact ? `<div class="item"><b>Contact</b> ${esc(p.contact)}</div>` : ""}${p.notes ? `<p class="note">${esc(p.notes)}</p>` : ""}</div>` : ""}
+  ${canEdit() ? `<div class="btns"><button class="btn ghost" id="pvEdit">Edit partner</button></div>` : ""}`);
+  $("ev").querySelectorAll("[data-po]").forEach((el) => el.onclick = () => openOrder(el.dataset.po));
+  if ($("pvEdit")) $("pvEdit").onclick = () => openPartner(p.id);
 }
 function openPartner(id) {
   const p = id && !String(id).startsWith("new:") ? { ...partner(id) } : { kind: "factory", name: id ? String(id).slice(4) : "", contact: "", city: "", country: "CN", makes: "", notes: "" };
@@ -1115,11 +1141,12 @@ function startDemo() {
   ];
   S.plines.forEach((l, i) => { l.id = "l" + (i + 1); });
   S.j = [
-    { purchase_id: "b1", stage: "in_transit", ship_mode: "sea_lcl", factory_id: "f1", forwarder_id: "w1", eta: addDays(t, 12), cartons: 24, cbm: 2.1, weight_kg: 260, spread: "value", container_no: "MSKU1234565", carrier_scac: "MAEU", last_event: "On the water, due in 12 days" },
+    { purchase_id: "b1", stage: "at_port", ship_mode: "sea_lcl", factory_id: "f1", forwarder_id: "w1", ready_on: addDays(t, -34), shipped_on: addDays(t, -30), eta: addDays(t, 3), last_free_day: addDays(t, 5), cartons: 24, cbm: 2.1, weight_kg: 260, spread: "value", container_no: "MSKU1234565", carrier_scac: "MAEU", last_event: "At the port, clearing customs" },
     { purchase_id: "b2", stage: "production", ready_on: addDays(t, 9), spread: "value" },
     { purchase_id: "b3", stage: "selling", spread: "value", landed_final: true },
   ];
-  S.ev = [{ purchase_id: "b1", at: addDays(t, -9) + "T08:00:00Z", stage: "in_transit", source: "supplier", note: "Loaded at Ningbo, 24 cartons" }];
+  S.ev = [{ purchase_id: "b1", at: addDays(t, -1) + "T15:00:00Z", stage: "at_port", source: "supplier", note: "Arrived at the port, clearing customs" },
+    { purchase_id: "b1", at: addDays(t, -30) + "T08:00:00Z", stage: "in_transit", source: "supplier", note: "Loaded at Ningbo, 24 cartons" }];
   S.quotes = [{ id: "q1", mode: "air", total: 520, weight_kg: 180, days: 10, quoted_on: addDays(t, -150) }, { id: "q2", mode: "sea_lcl", total: 610, cbm: 1.4, days: 38, quoted_on: addDays(t, -60) }, { id: "q3", mode: "express", total: 980, weight_kg: 180, days: 6, quoted_on: addDays(t, -60) }];
   S.hts = [{ product_id: "p2", hts_code: "9503.00.0073", hts_text: "Stuffed toys", base_rate: 0, s301_list: "4A", origin: "CN", checked_on: t }];
   S.layers = [{ id: "l1", label: "Section 301 base layer", origin: "CN", hts_prefix: "", rate: 0.125, starts_on: "2026-07-24", source_url: "https://zonos.com/us-tariff-updates", checked_on: "2026-12-07" }];
