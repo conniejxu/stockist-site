@@ -228,7 +228,7 @@ export function installChannels(C) {
   }
 
   const sample = (addDays, today) => [
-    { id: "c1", kind: "shopify", name: "claudiaspetco", shop: "claudiaspetco.myshopify.com", status: "connected", counts_stock: true, last_ok_at: new Date(Date.now() - 5 * 60e3).toISOString(), stats: { variants: 4 } },
+    { id: "c1", kind: "shopify", name: "camispetco", shop: "camispetco.myshopify.com", status: "connected", counts_stock: true, last_ok_at: new Date(Date.now() - 5 * 60e3).toISOString(), stats: { variants: 4 } },
     { id: "c2", kind: "etsy", name: "Etsy", status: "report", counts_stock: false, stats: { products: 3, from: addDays(today, -29), to: addDays(today, -1) } },
     { id: "c3", kind: "faire", name: "Faire", status: "report", counts_stock: false, stats: {} },
   ];
