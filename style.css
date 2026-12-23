@@ -22,7 +22,9 @@ header nav a{text-decoration:none;color:var(--mute)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px}
 .card h3{font-size:28px;line-height:1.1;margin-bottom:6px}
 .card p{color:var(--mute);font-size:15px}
-.journey{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:10px 0 50px}
+.journey{display:flex;gap:8px;justify-content:center;margin:10px 0 50px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.journey::-webkit-scrollbar{display:none}
+.journey span{flex:none;white-space:nowrap}
 .journey span{padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:14px}
 .journey span.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 section h2{font-size:44px;line-height:1.05;text-align:center;margin-bottom:8px}
@@ -48,3 +50,9 @@ footer a{color:var(--mute)}
 .plans .amt small{font-weight:400;font-size:13px;color:var(--mute);margin-left:6px}
 footer .tm{margin-top:8px;font-size:12px}
 #channels{margin-bottom:56px}
+/* "What it answers": one editorial list with hairlines, not a grid of identical cards */
+.answers{margin:30px auto 50px;max-width:880px;border-top:1px solid var(--line)}
+.answers .card{background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:22px 2px;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px;align-items:baseline}
+.answers .card h3{margin:0}
+.answers .card p{font-size:16px}
+@media (max-width:700px){.journey{justify-content:flex-start;margin-left:-22px;margin-right:-22px;padding:0 22px}.answers .card{grid-template-columns:1fr;gap:4px;padding:18px 2px}}

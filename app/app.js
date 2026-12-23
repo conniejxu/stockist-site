@@ -32,6 +32,9 @@ const PKIND = { factory: "Factory", trading_company: "Trading company", agent: "
 const PLAN_NAME = { free: "Free", starter: "Starter", growth: "Growth", pro: "Pro" };
 
 // ---------- info tips: every other app we name, and every term a new brand may not know ----------
+// "Tap" on a phone or tablet, "Click" with a mouse, the same way the iPhone and Mac apps word it.
+const TAP = matchMedia("(hover: none)").matches ? "Tap" : "Click";
+globalThis.TAP = TAP;
 const TIPS = {
   pace: ["Sales pace", "How many you sell a month. For a connected store we look at up to 90 days, count the last four weeks double so a recent change shows sooner, and leave out days you were sold out, since those say nothing about demand. For report channels and typed numbers it's the plain average."],
   forecast: ["How the forecast did", "At the start of each month we note what we expect each product to sell. When the month ends we compare that with what sold, so you can see how far to trust the numbers."],
@@ -41,7 +44,7 @@ const TIPS = {
   alibaba: ["Alibaba orders", "Alibaba doesn't let apps read your orders. Upload the Trade Assurance order PDF, a screenshot of the order page, or paste the order email, and we read it into a draft for you to check."],
   score: ["Supplier score", "Out of 100, from quality checks passed, defect rate, shipping on time, and sample ratings. Blank until there is something to score."],
   profitist: ["The Profitist", "Our money and business dashboard. If you use it, your orders here are the same ones in its Stock journey tab, kept in sync."],
-  landed: ["Landed cost", "What one unit really cost by the time it reached you: the factory price plus freight, duties, and fees, spread across the order."],
+  landed: ["Landed cost", "What one unit cost by the time it reached you: the factory price plus freight, duties, and fees, spread across the order."],
   hts: ["HTS code", "The 10-digit code US Customs uses to set a product's duty rate. Your customs broker can confirm the right one."],
   s301: ["Section 301", "Extra US duties on many goods made in China, grouped into lists. Each list adds its own rate on top of the base rate."],
   layers: ["Duty layers", "Extra duties that stack on top of the base rate and change with trade news. Each one shows the date we last checked it."],
@@ -151,8 +154,29 @@ async function afterSignIn() {
 $("goSignin").onclick = $("goSignin2").onclick = () => show("signin");
 $("goDemo").onclick = () => startDemo();
 $("demoExit").onclick = () => { S.demo = false; S.firstRun = 0; history.replaceState(null, "", location.pathname); show("signin"); };
+// Email and password, the same choice the iPhone app offers. The emailed code stays the default and starts new accounts.
+let usePw = false;
+const CODE_LEDE = $("siLede").textContent;
+$("usePw").onclick = () => {
+  usePw = !usePw;
+  $("pw").classList.toggle("hide", !usePw);
+  $("sendCode").textContent = usePw ? "Sign in" : "Send a code";
+  $("usePw").textContent = usePw ? "Use an email code instead" : "Use a password instead";
+  $("siLede").textContent = usePw ? "Sign in with your email and your password." : CODE_LEDE;
+  $("siMsg").textContent = "";
+  (usePw ? $("pw") : $("em")).focus();
+};
+$("pw").onkeydown = (e) => { if (e.key === "Enter") $("sendCode").click(); };
 $("sendCode").onclick = async () => {
   const em = $("em").value.trim(); if (!em) return;
+  if (usePw) {
+    const pw = $("pw").value; if (!pw) return $("pw").focus();
+    $("sendCode").disabled = true; $("siMsg").textContent = "Signing in…";
+    const { data, error } = await sb.auth.signInWithPassword({ email: em, password: pw });
+    $("sendCode").disabled = false;
+    if (error) return $("siMsg").textContent = "That email and password didn't match. Try again, or use an email code instead.";
+    $("siMsg").textContent = ""; S.user = data.user; return afterSignIn();
+  }
   $("sendCode").disabled = true; $("siMsg").textContent = "Sending…";
   const { error } = await sb.auth.signInWithOtp({ email: em, options: { shouldCreateUser: true, emailRedirectTo: "https://thesupplyist.app/app/" } });
   $("sendCode").disabled = false;
@@ -411,7 +435,7 @@ function vOrders() {
   const units = onWay.reduce((a, b) => a + unitsOf(b.id), 0);
   const value = onWay.reduce((a, b) => a + landedFor(b.id).reduce((x, y) => x + y.total, 0), 0);
   const nextDue = onWay.map((b) => jOf(b.id).eta).filter(Boolean).sort()[0];
-  const head = `<h2 class="sec">Your <i>orders</i></h2><p class="sub">Every supplier order, from the factory to your shelf. Tap one to update where it is, its sizes, and its shipping details.</p>${X.needsYou()}
+  const head = `<h2 class="sec">Your <i>orders</i></h2><p class="sub">Every supplier order, from the factory to your shelf. ${TAP} one to update where it is, its sizes, and its shipping details.</p>${X.needsYou()}
   <div class="kpis"><div class="kpi"><b>${int(onWay.length)}</b><span>On the way${tip("open")}</span></div><div class="kpi"><b>${int(units)}</b><span>Units on the way</span></div>${canEdit() ? `<div class="kpi"><b>${usd(value)}</b><span>Landed value${tip("landed")}</span></div>` : ""}<div class="kpi"><b>${nextDue ? fmtDay(nextDue) : "None"}</b><span>Next arrival</span></div></div>
   ${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addOrder">Add a supplier order</button><button class="btn ghost" id="impOrders">Import orders</button><button class="btn ghost" id="aliOrder">Add an Alibaba order</button>${tip("alibaba")}</div>` : ""}`;
   if (!L.length) return head + `<div class="card empty"><h3>No orders <i>yet</i></h3>Add your first supplier order with what you bought and what you paid. Freight and duties can come later.</div>`;
@@ -736,7 +760,7 @@ function vShip() {
   return `<h2 class="sec">Shipping <i>compare</i></h2><p class="sub">Compare express, air, and sea for a planned order${tip("lcl")}${tip("fcl")}. Costs come from your own past quotes and bills, scaled to this order's size. Cash cost counts the money tied up while goods travel, at about 1% a month.</p>
   <div class="card"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px">${[["units", "Units"], ["value", "Goods value ($)"], ["cbm", "Volume (m³)"], ["weight_kg", "Weight (kg)"]].map(([k, v]) => `<label class="f" style="margin:0">${v}<input data-sh="${k}" type="number" min="0" value="${SHIPIN[k] ?? ""}"></label>`).join("")}</div><div id="shOut"></div></div>
   <div class="card"><b>Your quotes and bills</b>
-  ${S.quotes.length ? `<div class="tw"><table><tr><th>Date</th><th>Mode</th><th class="num">Total</th><th>Size</th><th class="num">Days</th></tr>${S.quotes.map((q) => `<tr data-open="fquote:${esc(q.id)}"><td>${fmtDay(q.quoted_on)}</td><td>${esc(MODES[q.mode])}</td><td class="num">${usd(q.total)}</td><td>${q.cbm ? q.cbm + " m³" : ""}${q.cbm && q.weight_kg ? ", " : ""}${q.weight_kg ? q.weight_kg + " kg" : ""}</td><td class="num">${q.days ?? ""}</td></tr>`).join("")}</table></div>${canEdit() ? `<p class="note">Tap a quote to change or delete it.</p>` : ""}` : `<p class="note">No quotes yet. Add the ones you have, even old ones. Each one makes the compare sharper.</p>`}
+  ${S.quotes.length ? `<div class="tw"><table><tr><th>Date</th><th>Mode</th><th class="num">Total</th><th>Size</th><th class="num">Days</th></tr>${S.quotes.map((q) => `<tr data-open="fquote:${esc(q.id)}"><td>${fmtDay(q.quoted_on)}</td><td>${esc(MODES[q.mode])}</td><td class="num">${usd(q.total)}</td><td>${q.cbm ? q.cbm + " m³" : ""}${q.cbm && q.weight_kg ? ", " : ""}${q.weight_kg ? q.weight_kg + " kg" : ""}</td><td class="num">${q.days ?? ""}</td></tr>`).join("")}</table></div>${canEdit() ? `<p class="note">${TAP} a quote to change or delete it.</p>` : ""}` : `<p class="note">No quotes yet. Add the ones you have, even old ones. Each one makes the compare sharper.</p>`}
   ${canEdit() ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px;align-items:end;margin-top:10px"><select id="qMode">${Object.entries(MODES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><input id="qTot" type="number" min="0" placeholder="Total $"><input id="qCbm" type="number" min="0" step="0.01" placeholder="m³"><input id="qKg" type="number" min="0" placeholder="kg"><input id="qDays" type="number" min="0" placeholder="Days"><button class="btn ghost" id="qAdd">Add</button></div>` : ""}</div>`;
 }
 function wireShip() {
