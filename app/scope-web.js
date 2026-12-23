@@ -39,7 +39,7 @@ export function install(C) {
   Object.assign(C.TIPS, {
     moq: ["MOQ", "Minimum order quantity: the fewest units a factory will make in one order."],
     case_pack: ["Case pack", "How many units fit in one master carton. Orders round up to full cartons."],
-    season: ["Seasonality", "How much faster or slower each month sells than usual. 1 is a normal month, 2 is twice as fast."],
+    season: ["Busy months", "How much faster or slower each month sells than usual. 1 is a normal month, 2 is twice as fast."],
     launch: ["Launch mode", "For a new product with no sales history yet: plan on a pace you set until the date you pick."],
     qc: ["QC", "Quality check: someone counts and inspects units before the balance is paid and the order ships."],
     aql: ["Defect limit", "We suggest a pass when 2.5% or fewer of the checked units have a problem, a common limit for consumer goods."],
