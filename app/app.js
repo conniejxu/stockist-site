@@ -1095,7 +1095,7 @@ function whatsNew(force) {
 function startDemo() {
   S.demo = true; S.user = null;
   const t = today();
-  S.wss = [{ id: "demo", name: "Maya's Pet Co.", plan: "growth", role: "owner" }]; S.ws = "demo";
+  S.wss = [{ id: "demo", name: "Claudia's Pet Co.", plan: "growth", role: "owner" }]; S.ws = "demo";
   S.prods = [
     { id: "p1", product_title: "Cloud plush bed", variant_title: "Oat", sku: "BED-OAT", price: 89, on_hand: 42, shopify_variant_id: "d1", status: "ACTIVE" },
     { id: "p2", product_title: "Biscuit squeaky toy", variant_title: "", sku: "TOY-BIS", price: 18, on_hand: 130, shopify_variant_id: "d2", status: "ACTIVE" },
