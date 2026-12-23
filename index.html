@@ -15,15 +15,15 @@
 <main>
 <div class="wrap hero">
   <h1>Every order, from the factory <i>to your shelf</i></h1>
-  <p>The Supplyist follows each supplier order through production, freight, and customs to your shelf, so you always know what a unit really cost, where it is, and when to order again.</p>
+  <p>The Supplyist follows each supplier order through production, freight, and customs to your shelf, so you always know what a unit cost all in, where it is, and when to order again.</p>
   <div class="btns"><a class="btn" href="app/">Start free</a><a class="btn ghost" href="app/?demo=1">Look around with sample data</a></div>
   <div class="free"><b>Free to use.</b> No card and no trial clock.</div>
 </div>
 <div class="wrap">
   <div class="journey"><span>In production</span><span>Ready to ship</span><span class="on">In transit</span><span>At the port</span><span>At the warehouse</span><span>Selling</span></div>
   <section><h2>What it <i>answers</i></h2><p class="sub">The questions every brand that makes goods overseas asks each week.</p></section>
-  <div class="grid">
-    <div class="card"><h3>What did one unit <i>really</i> cost?</h3><p>Factory price plus freight, duties, and fees, spread across the order. It starts as an estimate and turns final when the last bill is in.</p></div>
+  <div class="answers">
+    <div class="card"><h3>What did one unit cost, <i>all in</i>?</h3><p>Factory price plus freight, duties, and fees, spread across the order. It starts as an estimate and turns final when the last bill is in.</p></div>
     <div class="card"><h3>Where is <i>everything</i>?</h3><p>Every order's stage, carton sizes, and tracking numbers.<span id="trackLine" hidden> Ocean containers update on their own, with the last free day at the port.</span></p></div>
     <div class="card"><h3>What's the duty, <i>and why</i>?</h3><p>Pick an HTS code once. Each duty layer shows in plain words, with the date we last checked the rate.</p></div>
     <div class="card"><h3>When do I <i>reorder</i>?</h3><p>Days of stock left against your real lead time, so you order before you run out, not after.</p></div>
@@ -38,7 +38,7 @@
   <p class="note">Every duty and freight number is an estimate, so confirm with your customs broker. The Supplyist reads your data and never books freight, files customs entries, or moves money.</p>
 </div>
 </main>
-<footer><div class="wrap">The Supply<i>ist</i> is made by <a href="https://thedevelopist.com">The Developist</a> · <a href="mailto:hello@thesupplyist.app">hello@thesupplyist.app</a> · <a href="privacy/">Privacy</a> · <a href="terms/">Terms</a><p class="tm">The term "Etsy" is a trademark of Etsy, Inc. This application uses the Etsy API but is not endorsed or certified by Etsy, Inc.</p></div></footer>
+<footer><div class="wrap">The Supply<i>ist</i> is made by <a href="https://thedevelopist.com">The Developist</a> · <a href="mailto:hello@thesupplyist.app">hello@thesupplyist.app</a> · <a href="claude/">Use with Claude</a> · <a href="privacy/">Privacy</a> · <a href="terms/">Terms</a><p class="tm">The term "Etsy" is a trademark of Etsy, Inc. This application uses the Etsy API but is not endorsed or certified by Etsy, Inc.</p></div></footer>
 <script type="module">
 // Prices come from app/prices.js, the same numbers the web app's Plan tab uses.
 import { PRICES, PLAN_LINES, TRACKING_LIVE, price, yearlySavingPercent } from "./app/prices.js";

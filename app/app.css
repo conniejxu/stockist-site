@@ -188,3 +188,5 @@ button.chrow:hover{background:#FBF8F2}
 .dpk-pick.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 .dpk-pick.on span{color:var(--bg);opacity:.8}
 .dpk-clear{display:block;margin-top:6px;font-size:13px;color:var(--mute)}
+/* Small phones (320 to 380 wide): the wordmark stays on one line and all four tabs fit without scrolling. */
+@media (max-width:380px){.top{padding-left:14px;padding-right:14px;gap:8px}.brand .word{white-space:nowrap;font-size:20px}.brand img{width:28px;height:28px}.ws select{max-width:44vw}.tabs{gap:2px;padding:4px 14px}.tabs button{padding:8px 11px}}

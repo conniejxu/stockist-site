@@ -32,6 +32,9 @@ const PKIND = { factory: "Factory", trading_company: "Trading company", agent: "
 const PLAN_NAME = { free: "Free", starter: "Starter", growth: "Growth", pro: "Pro" };
 
 // ---------- info tips: every other app we name, and every term a new brand may not know ----------
+// "Tap" on a phone or tablet, "Click" with a mouse, the same way the iPhone and Mac apps word it.
+const TAP = matchMedia("(hover: none)").matches ? "Tap" : "Click";
+globalThis.TAP = TAP;
 const TIPS = {
   pace: ["Sales pace", "How many you sell a month. For a connected store we look at up to 90 days, count the last four weeks double so a recent change shows sooner, and leave out days you were sold out, since those say nothing about demand. For report channels and typed numbers it's the plain average."],
   forecast: ["How the forecast did", "At the start of each month we note what we expect each product to sell. When the month ends we compare that with what sold, so you can see how far to trust the numbers."],
@@ -41,7 +44,7 @@ const TIPS = {
   alibaba: ["Alibaba orders", "Alibaba doesn't let apps read your orders. Upload the Trade Assurance order PDF, a screenshot of the order page, or paste the order email, and we read it into a draft for you to check."],
   score: ["Supplier score", "Out of 100, from quality checks passed, defect rate, shipping on time, and sample ratings. Blank until there is something to score."],
   profitist: ["The Profitist", "Our money and business dashboard. If you use it, your orders here are the same ones in its Stock journey tab, kept in sync."],
-  landed: ["Landed cost", "What one unit really cost by the time it reached you: the factory price plus freight, duties, and fees, spread across the order."],
+  landed: ["Landed cost", "What one unit cost by the time it reached you: the factory price plus freight, duties, and fees, spread across the order."],
   hts: ["HTS code", "The 10-digit code US Customs uses to set a product's duty rate. Your customs broker can confirm the right one."],
   s301: ["Section 301", "Extra US duties on many goods made in China, grouped into lists. Each list adds its own rate on top of the base rate."],
   layers: ["Duty layers", "Extra duties that stack on top of the base rate and change with trade news. Each one shows the date we last checked it."],
@@ -151,8 +154,29 @@ async function afterSignIn() {
 $("goSignin").onclick = $("goSignin2").onclick = () => show("signin");
 $("goDemo").onclick = () => startDemo();
 $("demoExit").onclick = () => { S.demo = false; S.firstRun = 0; history.replaceState(null, "", location.pathname); show("signin"); };
+// Email and password, the same choice the iPhone app offers. The emailed code stays the default and starts new accounts.
+let usePw = false;
+const CODE_LEDE = $("siLede").textContent;
+$("usePw").onclick = () => {
+  usePw = !usePw;
+  $("pw").classList.toggle("hide", !usePw);
+  $("sendCode").textContent = usePw ? "Sign in" : "Send a code";
+  $("usePw").textContent = usePw ? "Use an email code instead" : "Use a password instead";
+  $("siLede").textContent = usePw ? "Sign in with your email and your password." : CODE_LEDE;
+  $("siMsg").textContent = "";
+  (usePw ? $("pw") : $("em")).focus();
+};
+$("pw").onkeydown = (e) => { if (e.key === "Enter") $("sendCode").click(); };
 $("sendCode").onclick = async () => {
   const em = $("em").value.trim(); if (!em) return;
+  if (usePw) {
+    const pw = $("pw").value; if (!pw) return $("pw").focus();
+    $("sendCode").disabled = true; $("siMsg").textContent = "Signing in…";
+    const { data, error } = await sb.auth.signInWithPassword({ email: em, password: pw });
+    $("sendCode").disabled = false;
+    if (error) return $("siMsg").textContent = "That email and password didn't match. Try again, or use an email code instead.";
+    $("siMsg").textContent = ""; S.user = data.user; return afterSignIn();
+  }
   $("sendCode").disabled = true; $("siMsg").textContent = "Sending…";
   const { error } = await sb.auth.signInWithOtp({ email: em, options: { shouldCreateUser: true, emailRedirectTo: "https://thesupplyist.app/app/" } });
   $("sendCode").disabled = false;
@@ -350,7 +374,7 @@ function draw() {
   v.innerHTML = subNav() + (S.view === "orders" || S.view === "stock" ? setupCard() : "") + (views[S.view] ?? vOrders)();
   v.querySelectorAll("[data-open]").forEach((el) => el.onclick = () => {
     const [k, id] = el.dataset.open.split(":");
-    ({ order: openOrder, hts: openHts, partner: openPartner, product: openProduct, fquote: openFreight })[k]?.(id);
+    ({ order: openOrder, hts: openHts, partner: openPartnerView, product: openProduct, fquote: openFreight })[k]?.(id);
   });
   ({ orders: wireOrders, ship: wireShip, pl: wirePL, people: wirePeople, settings: wireSettings, products: wireProducts, duties: wireDuties, ...X.wires, import: IM.wire })[S.view]?.();
   if (S.view === "orders") X.wireNeeds();
@@ -411,7 +435,7 @@ function vOrders() {
   const units = onWay.reduce((a, b) => a + unitsOf(b.id), 0);
   const value = onWay.reduce((a, b) => a + landedFor(b.id).reduce((x, y) => x + y.total, 0), 0);
   const nextDue = onWay.map((b) => jOf(b.id).eta).filter(Boolean).sort()[0];
-  const head = `<h2 class="sec">Your <i>orders</i></h2><p class="sub">Every supplier order, from the factory to your shelf. Tap one to update where it is, its sizes, and its shipping details.</p>${X.needsYou()}
+  const head = `<h2 class="sec">Your <i>orders</i></h2><p class="sub">Every supplier order, from the factory to your shelf. ${TAP} one to update where it is, its sizes, and its shipping details.</p>${X.needsYou()}
   <div class="kpis"><div class="kpi"><b>${int(onWay.length)}</b><span>On the way${tip("open")}</span></div><div class="kpi"><b>${int(units)}</b><span>Units on the way</span></div>${canEdit() ? `<div class="kpi"><b>${usd(value)}</b><span>Landed value${tip("landed")}</span></div>` : ""}<div class="kpi"><b>${nextDue ? fmtDay(nextDue) : "None"}</b><span>Next arrival</span></div></div>
   ${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addOrder">Add a supplier order</button><button class="btn ghost" id="impOrders">Import orders</button><button class="btn ghost" id="aliOrder">Add an Alibaba order</button>${tip("alibaba")}</div>` : ""}`;
   if (!L.length) return head + `<div class="card empty"><h3>No orders <i>yet</i></h3>Add your first supplier order with what you bought and what you paid. Freight and duties can come later.</div>`;
@@ -736,7 +760,7 @@ function vShip() {
   return `<h2 class="sec">Shipping <i>compare</i></h2><p class="sub">Compare express, air, and sea for a planned order${tip("lcl")}${tip("fcl")}. Costs come from your own past quotes and bills, scaled to this order's size. Cash cost counts the money tied up while goods travel, at about 1% a month.</p>
   <div class="card"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px">${[["units", "Units"], ["value", "Goods value ($)"], ["cbm", "Volume (m³)"], ["weight_kg", "Weight (kg)"]].map(([k, v]) => `<label class="f" style="margin:0">${v}<input data-sh="${k}" type="number" min="0" value="${SHIPIN[k] ?? ""}"></label>`).join("")}</div><div id="shOut"></div></div>
   <div class="card"><b>Your quotes and bills</b>
-  ${S.quotes.length ? `<div class="tw"><table><tr><th>Date</th><th>Mode</th><th class="num">Total</th><th>Size</th><th class="num">Days</th></tr>${S.quotes.map((q) => `<tr data-open="fquote:${esc(q.id)}"><td>${fmtDay(q.quoted_on)}</td><td>${esc(MODES[q.mode])}</td><td class="num">${usd(q.total)}</td><td>${q.cbm ? q.cbm + " m³" : ""}${q.cbm && q.weight_kg ? ", " : ""}${q.weight_kg ? q.weight_kg + " kg" : ""}</td><td class="num">${q.days ?? ""}</td></tr>`).join("")}</table></div>${canEdit() ? `<p class="note">Tap a quote to change or delete it.</p>` : ""}` : `<p class="note">No quotes yet. Add the ones you have, even old ones. Each one makes the compare sharper.</p>`}
+  ${S.quotes.length ? `<div class="tw"><table><tr><th>Date</th><th>Mode</th><th class="num">Total</th><th>Size</th><th class="num">Days</th></tr>${S.quotes.map((q) => `<tr data-open="fquote:${esc(q.id)}"><td>${fmtDay(q.quoted_on)}</td><td>${esc(MODES[q.mode])}</td><td class="num">${usd(q.total)}</td><td>${q.cbm ? q.cbm + " m³" : ""}${q.cbm && q.weight_kg ? ", " : ""}${q.weight_kg ? q.weight_kg + " kg" : ""}</td><td class="num">${q.days ?? ""}</td></tr>`).join("")}</table></div>${canEdit() ? `<p class="note">${TAP} a quote to change or delete it.</p>` : ""}` : `<p class="note">No quotes yet. Add the ones you have, even old ones. Each one makes the compare sharper.</p>`}
   ${canEdit() ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px;align-items:end;margin-top:10px"><select id="qMode">${Object.entries(MODES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><input id="qTot" type="number" min="0" placeholder="Total $"><input id="qCbm" type="number" min="0" step="0.01" placeholder="m³"><input id="qKg" type="number" min="0" placeholder="kg"><input id="qDays" type="number" min="0" placeholder="Days"><button class="btn ghost" id="qAdd">Add</button></div>` : ""}</div>`;
 }
 function wireShip() {
@@ -799,7 +823,7 @@ function vPeople() {
   };
   const known = new Set(S.partners.map((p) => p.name.toLowerCase()));
   const unlisted = [...new Set(live().map((b) => b.supplier).filter((s) => s && !known.has(s.toLowerCase())))];
-  return `<h2 class="sec">Your <i>people</i></h2><p class="sub">Factories, trading companies, agents, forwarders, and 3PLs${tip("3pl")}: who made what, what they charged, and how long their orders took.</p>
+  return `<h2 class="sec">Your <i>people</i></h2><p class="sub">Factories, trading companies, agents, forwarders, and 3PLs${tip("3pl")}: who made what, what they charged, and how long their orders took. Click one to see its orders.</p>
   ${canEdit() ? `<div class="btns" style="margin:0 0 12px"><button class="btn" id="addP">Add a partner</button><button class="btn ghost" id="aliOrder">Add an Alibaba order</button>${tip("alibaba")}</div>` : ""}
   ${S.partners.length ? `<div class="card tw"><table><tr><th>Name</th><th>Kind</th><th>Where</th><th class="num">Orders</th>${canEdit() ? `<th class="num">Spent</th>` : ""}<th class="num">Days to arrive</th><th class="num">Score${tip("score")}</th></tr>${S.partners.map((p) => { const s = stats(p); return `<tr data-open="partner:${esc(p.id)}"><td>${esc(p.name)}<small>${esc(p.makes || "")}</small></td><td>${esc(PKIND[p.kind] ?? p.kind)}</td><td>${esc([p.city, p.country].filter(Boolean).join(", "))}</td><td class="num">${s.n || ""}</td>${canEdit() ? `<td class="num">${s.spent ? usd(s.spent) : ""}</td>` : ""}<td class="num">${s.lead ?? ""}</td><td class="num">${(() => { const sc = X.partnerScore(p); return sc == null ? "" : sc; })()}</td></tr>`; }).join("")}</table></div>` : `<div class="card empty"><h3>No partners <i>yet</i></h3>Add the factories and forwarders you work with.</div>`}
   ${unlisted.length && canEdit() ? `<p class="note">Suppliers on your orders that aren't listed yet: ${unlisted.slice(0, 12).map((s) => `<button class="link" data-newp="${esc(s)}">${esc(s)}</button>`).join(", ")}</p>` : ""}`;
@@ -808,6 +832,32 @@ function wirePeople() {
   if ($("addP")) $("addP").onclick = () => openPartner();
   if ($("aliOrder")) $("aliOrder").onclick = openAlibaba;
   $("view").querySelectorAll("[data-newp]").forEach((el) => el.onclick = () => openPartner("new:" + el.dataset.newp));
+}
+// One partner: their orders with you (newest first), spend, time to arrive, score, and samples. Same match as the list.
+// Team members see counts and stages, never money. Edit opens the partner form.
+function openPartnerView(id) {
+  const p = partner(id);
+  if (!p) return openPartner(id);
+  const bs = live().filter((b) => jOf(b.id).factory_id === p.id || jOf(b.id).forwarder_id === p.id || (b.supplier && b.supplier.toLowerCase() === p.name.toLowerCase()))
+    .sort((a, b) => String(b.ordered_on ?? "").localeCompare(String(a.ordered_on ?? "")));
+  const spent = bs.reduce((a, b) => a + linesOf(b.id).reduce((x, l) => x + Number(l.amount || 0), 0) * (Number(b.fx_to_usd) || 1), 0);
+  const lead = bs.some((b) => b.received_on) ? leadTime(bs, null) : null;
+  const score = X.partnerScore(p);
+  const samples = (S.samples ?? []).filter((s) => s.partner_id === p.id);
+  const where = [PKIND[p.kind] ?? p.kind, [p.city, p.country].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
+  const rows = bs.map((b) => {
+    const j = jOf(b.id), u = linesOf(b.id).filter((l) => l.kind === "product").reduce((a, l) => a + Number(l.qty || 0), 0);
+    const tot = linesOf(b.id).reduce((x, l) => x + Number(l.amount || 0), 0) * (Number(b.fx_to_usd) || 1);
+    return `<tr data-po="${esc(b.id)}" style="cursor:pointer"><td>${fmtDay(b.ordered_on)}<small>${esc(b.order_ref || "")}</small></td><td>${stagePill(j.stage)}</td><td class="num" data-l="Units">${int(u)}</td>${canEdit() ? `<td class="num" data-l="Total">${usd(tot)}</td>` : ""}</tr>`;
+  }).join("");
+  openDrawer(`<div class="evtop"><div><h3>${esc(p.name)}</h3><div class="evsum">${esc(where)}${p.makes ? "<br>" + esc(p.makes) : ""}</div></div>${xBtn}</div>
+  <div class="kpis"><div class="kpi"><b>${int(bs.length)}</b><span>Orders</span></div>${canEdit() && spent ? `<div class="kpi"><b>${usd(spent)}</b><span>Spent with them</span></div>` : ""}${lead != null ? `<div class="kpi"><b>${lead} days</b><span>Order to arrival</span></div>` : ""}<div class="kpi"><b>${score == null ? "Not yet" : score}</b><span>Score${tip("score")}</span></div></div>
+  <h4>Their orders</h4>${bs.length ? `<div class="card tw"><table class="rt"><tr><th>Ordered</th><th>Where it is</th><th class="num">Units</th>${canEdit() ? `<th class="num">Total</th>` : ""}</tr>${rows}</table></div>` : `<p class="note">No orders with them yet. Orders show here when this partner is the supplier, factory, or forwarder.</p>`}
+  ${samples.length ? `<h4>Samples</h4><div class="card tw"><table class="rt">${samples.map((s) => `<tr><td>${esc(s.item || "Sample")}<small>${fmtDay(s.received_on || s.requested_on)}</small></td><td class="num">${s.rating ? s.rating + " of 5" : ""}</td></tr>`).join("")}</table></div>` : ""}
+  ${p.contact || p.notes ? `<div>${p.contact ? `<div class="item"><b>Contact</b> ${esc(p.contact)}</div>` : ""}${p.notes ? `<p class="note">${esc(p.notes)}</p>` : ""}</div>` : ""}
+  ${canEdit() ? `<div class="btns"><button class="btn ghost" id="pvEdit">Edit partner</button></div>` : ""}`);
+  $("ev").querySelectorAll("[data-po]").forEach((el) => el.onclick = () => openOrder(el.dataset.po));
+  if ($("pvEdit")) $("pvEdit").onclick = () => openPartner(p.id);
 }
 function openPartner(id) {
   const p = id && !String(id).startsWith("new:") ? { ...partner(id) } : { kind: "factory", name: id ? String(id).slice(4) : "", contact: "", city: "", country: "CN", makes: "", notes: "" };
@@ -1071,7 +1121,7 @@ function whatsNew(force) {
 function startDemo() {
   S.demo = true; S.user = null;
   const t = today();
-  S.wss = [{ id: "demo", name: "Maya's Pet Co.", plan: "growth", role: "owner" }]; S.ws = "demo";
+  S.wss = [{ id: "demo", name: "Cami's Pet Co.", plan: "growth", role: "owner" }]; S.ws = "demo";
   S.prods = [
     { id: "p1", product_title: "Cloud plush bed", variant_title: "Oat", sku: "BED-OAT", price: 89, on_hand: 42, shopify_variant_id: "d1", status: "ACTIVE" },
     { id: "p2", product_title: "Biscuit squeaky toy", variant_title: "", sku: "TOY-BIS", price: 18, on_hand: 130, shopify_variant_id: "d2", status: "ACTIVE" },
@@ -1091,11 +1141,12 @@ function startDemo() {
   ];
   S.plines.forEach((l, i) => { l.id = "l" + (i + 1); });
   S.j = [
-    { purchase_id: "b1", stage: "in_transit", ship_mode: "sea_lcl", factory_id: "f1", forwarder_id: "w1", eta: addDays(t, 12), cartons: 24, cbm: 2.1, weight_kg: 260, spread: "value", container_no: "MSKU1234565", carrier_scac: "MAEU", last_event: "On the water, due in 12 days" },
+    { purchase_id: "b1", stage: "at_port", ship_mode: "sea_lcl", factory_id: "f1", forwarder_id: "w1", ready_on: addDays(t, -34), shipped_on: addDays(t, -30), eta: addDays(t, 3), last_free_day: addDays(t, 5), cartons: 24, cbm: 2.1, weight_kg: 260, spread: "value", container_no: "MSKU1234565", carrier_scac: "MAEU", last_event: "At the port, clearing customs" },
     { purchase_id: "b2", stage: "production", ready_on: addDays(t, 9), spread: "value" },
     { purchase_id: "b3", stage: "selling", spread: "value", landed_final: true },
   ];
-  S.ev = [{ purchase_id: "b1", at: addDays(t, -9) + "T08:00:00Z", stage: "in_transit", source: "supplier", note: "Loaded at Ningbo, 24 cartons" }];
+  S.ev = [{ purchase_id: "b1", at: addDays(t, -1) + "T15:00:00Z", stage: "at_port", source: "supplier", note: "Arrived at the port, clearing customs" },
+    { purchase_id: "b1", at: addDays(t, -30) + "T08:00:00Z", stage: "in_transit", source: "supplier", note: "Loaded at Ningbo, 24 cartons" }];
   S.quotes = [{ id: "q1", mode: "air", total: 520, weight_kg: 180, days: 10, quoted_on: addDays(t, -150) }, { id: "q2", mode: "sea_lcl", total: 610, cbm: 1.4, days: 38, quoted_on: addDays(t, -60) }, { id: "q3", mode: "express", total: 980, weight_kg: 180, days: 6, quoted_on: addDays(t, -60) }];
   S.hts = [{ product_id: "p2", hts_code: "9503.00.0073", hts_text: "Stuffed toys", base_rate: 0, s301_list: "4A", origin: "CN", checked_on: t }];
   S.layers = [{ id: "l1", label: "Section 301 base layer", origin: "CN", hts_prefix: "", rate: 0.125, starts_on: "2026-07-24", source_url: "https://zonos.com/us-tariff-updates", checked_on: "2026-12-07" }];
