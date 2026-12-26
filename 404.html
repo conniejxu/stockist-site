@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Not found · The Supplyist</title>
+<script>
+// Give a month links: /r/SUP-XXXXX is served by /r/ with the code in the query.
+(function () {
+  var m = location.pathname.match(/^\/r\/([A-Za-z0-9-]{5,12})\/?$/);
+  if (m) location.replace('/r/?c=' + encodeURIComponent(m[1].toUpperCase()));
+})();
+</script>
+<style>body{background:#F5F1EA;color:#2E3236;font:400 15px/1.5 Inter,system-ui,sans-serif;padding:60px 20px;text-align:center}a{color:#2E3236}</style>
+</head>
+<body><p>We couldn't find that page. <a href="/">Go to The Supplyist</a></p></body>
+</html>
