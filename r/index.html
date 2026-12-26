@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>You're invited · The Supplyist</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F5F1EA;--card:#FFFDF9;--ink:#2E3236;--mute:#6B6875;--line:#E5DED2}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.5 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;padding:calc(36px + env(safe-area-inset-top)) 20px 48px}
+main{max-width:520px;margin:0 auto}
+img.icon{width:64px;height:64px;border-radius:15px;margin-bottom:18px}
+h1{font:400 42px/1.05 "Instrument Serif",Georgia,serif;letter-spacing:-.01em;margin-bottom:8px}
+h1 i{font-style:italic}
+.sub{color:var(--mute);margin-bottom:22px;text-wrap:pretty}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px}
+h2{font-size:13px;font-weight:600;color:var(--mute);margin-bottom:6px}
+.code{font:400 34px/1.1 "Instrument Serif",Georgia,serif;letter-spacing:.04em}
+.btn{display:block;text-align:center;text-decoration:none;margin-top:14px;width:100%;padding:13px 18px;border-radius:999px;background:var(--ink);color:var(--bg);font-weight:500}
+.btn.alt{background:transparent;color:var(--ink);border:1px solid var(--ink)}
+ol{padding-left:20px;color:var(--ink)}li{margin:6px 0;text-wrap:pretty}
+footer{margin-top:26px;font-size:12px;color:var(--mute);text-align:center;text-wrap:pretty}
+</style>
+</head>
+<body>
+<main>
+  <img class="icon" src="/icon-180.png" alt="">
+  <h1>You're <i>invited.</i></h1>
+  <p class="sub">A friend uses The Supplyist for their brand's factory orders, landed costs, and stock. Join with their code for a longer free trial of Growth.</p>
+  <div class="card">
+    <h2>Your friend's code</h2>
+    <div class="code" id="code">Ask your friend for it</div>
+    <a class="btn" id="open" href="supplyist://r/">Open in The Supplyist</a>
+    <a class="btn alt" href="https://apps.apple.com/app/id6845188342">Get The Supplyist on the App Store</a>
+  </div>
+  <div class="card">
+    <h2>How it works</h2>
+    <ol>
+      <li>Get The Supplyist and start free with your brand.</li>
+      <li>Tap Open in The Supplyist above, or enter the code under Plan, in Give a month.</li>
+      <li>Start Growth from Plans with your longer free trial.</li>
+    </ol>
+  </div>
+  <footer>Your friend gets a free month once your first payment goes through. <a href="/terms/">Terms</a> · <a href="/privacy/">Privacy</a></footer>
+</main>
+<script>
+// /r/SUP-XXXXX (via 404.html) or /r/?c=SUP-XXXXX
+(function () {
+  var q = new URLSearchParams(location.search).get('c') || '';
+  var m = location.pathname.match(/^\/r\/([A-Za-z0-9-]{5,12})\/?$/);
+  var c = (q || (m && m[1]) || '').toUpperCase();
+  if (!/^[A-Z0-9-]{5,12}$/.test(c)) return;
+  document.getElementById('code').textContent = c;
+  document.getElementById('open').href = 'supplyist://r/' + encodeURIComponent(c);
+})();
+</script>
+</body>
+</html>
