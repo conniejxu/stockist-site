@@ -4,38 +4,75 @@
 export const MAX_ROWS = 1000;
 
 // ---------- reading ----------
-/** CSV or tab-separated text to rows of trimmed strings. Handles quotes, doubled quotes, and line breaks inside quotes. */
+/**
+ * File bytes to text. UTF-8 (BOM dropped), UTF-16 only with its BOM, else Windows-1252,
+ * which is what Excel on Windows saves ("Café", "€12"). Trying UTF-16 without a BOM turns those files into gibberish.
+ */
+export function decodeText(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return new TextDecoder("utf-8").decode(b.subarray(3));
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder("utf-16le").decode(b.subarray(2));
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder("utf-16be").decode(b.subarray(2));
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(b); } catch { return new TextDecoder("windows-1252").decode(b); }
+}
+
+/**
+ * CSV or tab-separated text to rows of trimmed strings. Handles quotes, doubled quotes, line breaks inside quotes,
+ * Windows (CRLF) and old Mac (CR only) line ends, and a space before a quoted cell.
+ * Each row also carries .line, its row number in the spreadsheet (blank rows still count), for skip messages.
+ */
 export function parseTable(text) {
-  let t = String(text ?? "").replace(/^﻿/, "");
-  const first = t.split(/\r?\n/, 1)[0] ?? "";
+  let t = String(text ?? "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const first = t.split("\n", 1)[0] ?? "";
   const count = (ch) => first.split(ch).length - 1;
   const sep = count("\t") > count(",") && count("\t") >= count(";") ? "\t" : count(";") > count(",") ? ";" : ",";
   const rows = [];
-  let row = [], cell = "", quoted = false, i = 0;
+  let row = [], cell = "", quoted = false, i = 0, line = 1, start = 1;
+  const end = () => { row.push(cell.trim()); Object.defineProperty(row, "line", { value: start }); rows.push(row); row = []; cell = ""; };
   while (i < t.length) {
     const c = t[i];
     if (quoted) {
       if (c === '"') { if (t[i + 1] === '"') { cell += '"'; i += 2; continue; } quoted = false; i++; continue; }
+      if (c === "\n") line++;
       cell += c; i++; continue;
     }
-    if (c === '"' && cell === "") { quoted = true; i++; continue; }
+    if (c === '"' && cell.trim() === "") { cell = ""; quoted = true; i++; continue; }
     if (c === sep) { row.push(cell.trim()); cell = ""; i++; continue; }
-    if (c === "\r") { i++; continue; }
-    if (c === "\n") { row.push(cell.trim()); rows.push(row); row = []; cell = ""; i++; continue; }
+    if (c === "\n") { end(); line++; start = line; i++; continue; }
     cell += c; i++;
   }
-  if (cell !== "" || row.length) { row.push(cell.trim()); rows.push(row); }
-  return rows.filter((r) => r.some((c) => c !== ""));
+  if (cell !== "" || row.length) end();
+  const out = rows.filter((r) => r.some((c) => c !== ""));
+  Object.defineProperty(out, "sep", { value: sep });
+  return out;
 }
 
-/** A number from "1,200", "$24.00", "(5)". Blank is null. Not a number is NaN. */
-export function parseNum(v) {
+/**
+ * A number from "1,200", "$24.00", "(5)", "US$5.80", "RMB 5.80", "5.80 USD", "240 pcs", "1.234,50", "€12,50".
+ * The decimal mark is worked out per value; with decimalComma (a semicolon file) every comma is a decimal.
+ * Blank is null. Not a number is NaN.
+ */
+export function parseNum(v, decimalComma = false) {
   let s = String(v ?? "").trim();
   if (s === "") return null;
   let neg = false;
-  if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
-  s = s.replace(/[$€£¥\s]/g, "").replace(/,/g, "");
-  if (!/^-?\d*\.?\d+$/.test(s) && !/^-?\d+\.$/.test(s)) return NaN;
+  if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1).trim(); }
+  // Currency words and signs, and count words, before or after the number.
+  s = s.replace(/^(?:US\$|USD|RMB|CNY|CN¥|EUR|GBP|CAD|AUD|HKD|JPY|C\$|A\$|HK\$)\s*/i, "")
+    .replace(/\s*(?:USD|RMB|CNY|EUR|GBP|CAD|AUD|HKD|JPY|pcs|pc|pieces|units|unit|sets|set|pairs|ctns|cartons)\.?$/i, "")
+    .replace(/[$€£¥\s\u00a0']/g, "");
+  if (s.startsWith("-")) { neg = !neg; s = s.slice(1); }
+  const lastComma = s.lastIndexOf(","), lastDot = s.lastIndexOf(".");
+  if (lastComma >= 0 && lastDot >= 0) {
+    // Both marks: the last one is the decimal ("1.234,50" or "1,234.50").
+    s = lastComma > lastDot ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+  } else if (lastComma >= 0) {
+    const commas = s.split(",").length - 1, after = s.length - lastComma - 1;
+    // "12,50" or "0,5" is a decimal; "1,234" and "1,200,000" are thousands, unless the file uses decimal commas.
+    s = decimalComma || (commas === 1 && after !== 3) ? (commas === 1 ? s.replace(",", ".") : NaN) : s.replace(/,/g, "");
+  }
+  s = String(s);
+  if (!/^\d*\.?\d+$/.test(s) && !/^\d+\.$/.test(s)) return NaN;
   const n = Number(s);
   return neg ? -n : n;
 }
@@ -47,13 +84,25 @@ const iso = (y, m, d) => {
   if (dt.getUTCMonth() !== m - 1) return undefined;
   return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 };
-/** A day as YYYY-MM-DD. Blank is null. Not a date is undefined. Reads 2026-12-09, 12/9/2026 (month first), Dec 9, 2026, 9 Dec 2026, and Excel day numbers. */
-export function parseDay(v) {
-  const s = String(v ?? "").trim();
+/**
+ * A day as YYYY-MM-DD. Blank is null. Not a date is undefined. Reads 2026-12-09, 12/9/2026 (month first, or day first
+ * when dayFirst or when the first number is over 12), 28.12.2026, 28-Dec-2026, Dec 9, 2026, December 28th, 2026,
+ * Mon, Dec 28, 2026, 9 Dec 2026, and Excel day numbers.
+ */
+export function parseDay(v, dayFirst = false) {
+  let s = String(v ?? "").trim();
   if (s === "") return null;
   let m;
   if ((m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ].*)?$/))) return iso(+m[1], +m[2], +m[3]);
-  if ((m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/))) return iso(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[1], +m[2]);
+  if ((m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/))) {
+    const y = m[3].length === 2 ? 2000 + +m[3] : +m[3], a = +m[1], b = +m[2];
+    // Dots are day first in every country that uses them ("28.12.2026").
+    const df = a > 12 || (dayFirst && b <= 12) || (s.includes(".") && b <= 12);
+    return df ? iso(y, b, a) : iso(y, a, b);
+  }
+  if ((m = s.match(/^(\d{1,2})[- ]([A-Za-z]{3,9})\.?[- ](\d{2}|\d{4})$/))) { const k = MON.indexOf(m[2].slice(0, 3).toLowerCase()); return k < 0 ? undefined : iso(m[3].length === 2 ? 2000 + +m[3] : +m[3], k + 1, +m[1]); }
+  // "Mon, Dec 28, 2026", "December 28th, 2026"
+  s = s.replace(/^(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)[a-z]*\.?,?\s+/i, "").replace(/(\d)(?:st|nd|rd|th)\b/i, "$1");
   if ((m = s.match(/^([A-Za-z]{3,9})\.? (\d{1,2}),? (\d{4})$/))) { const k = MON.indexOf(m[1].slice(0, 3).toLowerCase()); return k < 0 ? undefined : iso(+m[3], k + 1, +m[2]); }
   if ((m = s.match(/^(\d{1,2}) ([A-Za-z]{3,9})\.?,? (\d{4})$/))) { const k = MON.indexOf(m[2].slice(0, 3).toLowerCase()); return k < 0 ? undefined : iso(+m[3], k + 1, +m[1]); }
   if (/^\d{5}(\.\d+)?$/.test(s)) { const n = Math.floor(Number(s)); if (n > 32874 && n < 73415) return new Date(Date.UTC(1899, 11, 30) + n * 864e5).toISOString().slice(0, 10); }
@@ -61,17 +110,22 @@ export function parseDay(v) {
 }
 
 // ---------- what each type takes ----------
-const f = (key, label, kind = "text", req = false, aliases = []) => ({ key, label, kind, req, aliases });
+// hidden fields only show when the file has them, and stay out of the template.
+const f = (key, label, kind = "text", req = false, aliases = [], hidden = false) => ({ key, label, kind, req, aliases, hidden });
 export const SPECS = {
   products: { label: "Products", one: "product", fields: [
-    f("name", "Product name", "text", true, ["product", "name", "title", "product title", "item", "item name"]),
-    f("variant", "Variant", "text", false, ["variant title", "option", "color", "colour", "size", "style"]),
-    f("sku", "SKU", "text", false, ["sku code", "item code", "item number", "part number"]),
-    f("price", "Price", "money", false, ["retail price", "selling price", "msrp", "retail"]),
-    f("on_hand", "On hand", "int", false, ["stock", "in stock", "quantity", "qty", "inventory", "units on hand", "on hand count"]),
+    f("name", "Product name", "text", true, ["product", "name", "title", "product title", "item", "item name", "product name"]),
+    f("variant", "Variant", "text", false, ["variant title", "option", "option1 value", "option 1 value", "color", "colour", "size", "style"]),
+    f("sku", "SKU", "text", false, ["sku code", "item code", "item number", "part number", "variant sku"]),
+    f("price", "Price", "money", false, ["retail price", "selling price", "msrp", "retail", "variant price", "wholesale price"]),
+    f("on_hand", "On hand", "int", false, ["stock", "in stock", "quantity", "qty", "inventory", "units on hand", "on hand count", "variant inventory qty", "on hand inventory", "available"]),
     f("monthly_sales", "Sells a month", "num", false, ["monthly sales", "sales per month", "units per month", "sold per month"]),
     f("moq", "MOQ", "int", false, ["minimum order", "minimum order quantity", "min order"]),
-    f("case_pack", "Case pack", "int", false, ["units per carton", "carton quantity", "carton qty", "pack size"]),
+    f("case_pack", "Case pack", "int", false, ["units per carton", "carton quantity", "carton qty", "pack size", "case size", "case quantity", "pcs per carton"]),
+    // Shopify product exports: options 2 and 3 join the variant ("Sage / Large"), and a blank Title carries down by Handle.
+    f("variant2", "Option 2", "text", false, ["option2 value", "option 2 value"], true),
+    f("variant3", "Option 3", "text", false, ["option3 value", "option 3 value"], true),
+    f("handle", "Handle", "text", false, ["url handle"], true),
   ], sample: [["Rope leash", "Sage", "LEASH-SAGE", "24.00", "120", "90", "200", "20"], ["Cloud plush bed", "Oat", "BED-OAT", "89.00", "42", "30", "100", "6"]] },
   partners: { label: "Partners", one: "partner", fields: [
     f("name", "Name", "text", true, ["partner", "supplier", "company", "company name", "factory", "vendor", "supplier name"]),
@@ -83,18 +137,18 @@ export const SPECS = {
     f("notes", "Notes", "text", false, ["note", "comments"]),
   ], sample: [["Harbor Rope Works", "Factory", "Yiwu", "CN", "Rope leashes and collars", "Lena, lena@example.com", "Net 30 after the second order"], ["Pacific Line Forwarding", "Freight forwarder", "Shenzhen", "CN", "Sea and air freight", "ops@example.com", ""]] },
   orders: { label: "Supplier orders", one: "order", fields: [
-    f("order_ref", "Order ref", "text", true, ["po", "po number", "order number", "order", "reference", "ref", "po ref", "order reference", "purchase order"]),
+    f("order_ref", "Order ref", "text", true, ["po", "po number", "order number", "order", "reference", "ref", "po ref", "order reference", "purchase order", "pi number", "pi", "proforma invoice", "proforma invoice number", "invoice number", "contract number"]),
     f("supplier", "Supplier", "text", true, ["factory", "vendor", "seller", "supplier name"]),
     f("ordered_on", "Ordered on", "day", false, ["order date", "date", "ordered", "po date"]),
     f("currency", "Currency"),
     f("fx", "FX rate", "num", false, ["fx", "fx to usd", "exchange rate", "rate to usd"]),
     f("line_kind", "Line type", "text", false, ["type", "kind", "line kind", "cost type"]),
-    f("sku", "SKU", "text", false, ["item code", "item number", "sku code"]),
-    f("product", "Product", "text", false, ["product name", "item", "item name", "title"]),
+    f("sku", "SKU", "text", false, ["item code", "item number", "sku code", "model number", "style number", "art number"]),
+    f("product", "Product", "text", false, ["product name", "item", "item name", "title", "product description"]),
     f("description", "Description", "text", false, ["line description", "details", "memo"]),
-    f("qty", "Quantity", "num", false, ["qty", "units", "quantity ordered"]),
-    f("unit_cost", "Unit cost", "money", false, ["unit price", "cost", "price", "cost per unit", "price per unit"]),
-    f("amount", "Line total", "money", false, ["amount", "total", "line amount", "extended", "subtotal"]),
+    f("qty", "Quantity", "num", false, ["qty", "units", "quantity ordered", "pcs", "order qty", "total qty"]),
+    f("unit_cost", "Unit cost", "money", false, ["unit price", "cost", "price", "cost per unit", "price per unit", "fob", "fob price", "unit cost price"]),
+    f("amount", "Line total", "money", false, ["amount", "total", "line amount", "extended", "subtotal", "total amount", "total price"]),
   ], sample: [["PO-1001", "Harbor Rope Works", "2026-12-09", "USD", "1", "Product", "LEASH-SAGE", "Rope leash", "", "240", "6.00", "1440.00"], ["PO-1001", "Harbor Rope Works", "2026-12-09", "USD", "1", "Freight", "", "", "Sea freight", "", "", "300.00"]] },
   payments: { label: "Payments", one: "payment", fields: [
     f("order_ref", "Order ref", "text", true, ["po", "po number", "order number", "order", "reference", "ref", "order reference"]),
@@ -107,7 +161,7 @@ export const SPECS = {
   quotes: { label: "Factory quotes", one: "quote", fields: [
     f("item", "Product", "text", true, ["product name", "item", "item name", "name", "title"]),
     f("factory", "Factory", "text", false, ["supplier", "partner", "vendor", "company"]),
-    f("unit_price", "Unit price", "money", false, ["price", "price per unit", "unit cost", "cost", "quote"]),
+    f("unit_price", "Unit price", "money", false, ["price", "price per unit", "unit cost", "cost", "quote", "fob", "fob price"]),
     f("currency", "Currency"),
     f("moq", "MOQ", "int", false, ["minimum order", "minimum order quantity", "min order"]),
     f("lead_days", "Days to make", "int", false, ["lead time", "lead days", "lead time days", "production days"]),
@@ -120,14 +174,17 @@ export const SPECS = {
 };
 export const TYPES = Object.keys(SPECS);
 
-const norm = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// Column names compare without bracketed units ("Unit Price (USD)", "Qty (pcs)"), and "No." or "#" reads as "number".
+const norm = (s) => String(s ?? "").toLowerCase().replace(/\s*[(\[][^)\]]*[)\]]\s*/g, " ").replace(/\bno\.(?=\s|$)/g, "number").replace(/#/g, " number ")
+  .replace(/[^a-z0-9]+/g, " ").trim();
 const key = (s) => String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 
 /** Template file text for a type: the header row and two example rows. */
 export function template(type) {
   const q = (c) => /[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c;
   const s = SPECS[type];
-  return [s.fields.map((x) => x.label), ...s.sample].map((r) => r.map(q).join(",")).join("\n") + "\n";
+  const shown = s.fields.filter((x) => !x.hidden);
+  return [shown.map((x) => x.label), ...s.sample].map((r) => r.map(q).join(",")).join("\n") + "\n";
 }
 
 /** Matches the file's column names to the type's fields: { fieldKey: columnIndex }. Exact names win over other names. */
@@ -179,14 +236,21 @@ const near = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;
  * Returns { items, counts: { new, update, skip }, error }.
  *   item: { rows: [row numbers, 1 = first data row], action: "new" | "update" | "skip", title, why, notes: [], data }
  */
-export function plan(type, rows, map, have, today) {
+export function plan(type, rows, map, have, today, opts = {}) {
   const spec = SPECS[type];
+  const decimalComma = opts.decimalComma ?? rows.sep === ";";
   const out = { items: [], counts: { new: 0, update: 0, skip: 0 }, error: "" };
   const missing = spec.fields.filter((x) => x.req && map[x.key] == null).map((x) => x.label);
   if (missing.length) { out.error = `Match a column to ${missing.join(" and ")} first.`; return out; }
   if (rows.length > MAX_ROWS) { out.error = `That's ${rows.length} rows. Import up to ${MAX_ROWS} at a time.`; return out; }
 
   const push = (it) => { out.items.push(it); out.counts[it.action]++; };
+  // Date columns pick one order: any date that can only be day first ("28/12/2026") makes the whole column day first.
+  const dayFirst = {};
+  for (const x of spec.fields) if (x.kind === "day" && map[x.key] != null) {
+    dayFirst[x.key] = opts.dayFirst ?? rows.some((r) => { const m = String(r[map[x.key]] ?? "").trim().match(/^(\d{1,2})[/-](\d{1,2})[/-]\d{2,4}$/); return !!m && +m[1] > 12 && +m[2] <= 12; });
+  }
+  const rowNo = (r, i) => r.line ?? i + 1;
   const skip = (n, title, why) => push({ rows: [n], action: "skip", title: title || `Row ${n}`, why, notes: [], data: null });
   // Reads one row into { values, bad } by each field's kind.
   const read = (r) => {
@@ -194,10 +258,12 @@ export function plan(type, rows, map, have, today) {
     for (const x of spec.fields) {
       const raw = map[x.key] == null ? "" : String(r[map[x.key]] ?? "").trim();
       if (x.kind === "text") { v[x.key] = raw; continue; }
-      if (x.kind === "day") { const d = parseDay(raw); if (d === undefined) bad ||= `"${raw}" in ${x.label} isn't a date we can read.`; v[x.key] = d ?? null; continue; }
-      const n = parseNum(raw);
-      if (Number.isNaN(n) || (n != null && n < 0)) { bad ||= `"${raw}" in ${x.label} isn't a number we can use.`; v[x.key] = null; continue; }
-      v[x.key] = n == null ? null : x.kind === "int" ? Math.round(n) : n;
+      if (x.kind === "day") { const d = parseDay(raw, dayFirst[x.key]); if (d === undefined) bad ||= `"${raw}" in ${x.label} isn't a date we can read.`; v[x.key] = d ?? null; continue; }
+      const n = parseNum(raw, decimalComma);
+      if (Number.isNaN(n)) { bad ||= `"${raw}" in ${x.label} isn't a number we can read.`; v[x.key] = null; continue; }
+      if (n != null && n < 0) { bad ||= `"${raw}" in ${x.label} can't be below zero.`; v[x.key] = null; continue; }
+      if (n != null && x.kind === "int" && !Number.isInteger(n)) { bad ||= `"${raw}" in ${x.label} has to be a whole number.`; v[x.key] = null; continue; }
+      v[x.key] = n;
     }
     return { v, bad };
   };
@@ -209,9 +275,16 @@ export function plan(type, rows, map, have, today) {
   const dup = (k, n, title, what) => { if (seen.has(k)) { skip(n, title, `Same ${what} as row ${seen.get(k)}.`); return true; } seen.set(k, n); return false; };
 
   if (type === "products") {
+    let last = { handle: "", name: "" };
     rows.forEach((r, i) => {
-      const n = i + 1, { v, bad } = read(r);
+      const n = rowNo(r, i), { v, bad } = read(r);
+      // Shopify leaves Title blank on a product's later variant rows; the Handle says which product they belong to.
+      if (!v.name && v.handle && key(v.handle) === key(last.handle)) v.name = last.name;
+      if (v.name) last = { handle: v.handle, name: v.name };
+      v.variant = [v.variant, v.variant2, v.variant3].filter(Boolean).join(" / ");
       const title = v.name + (v.variant ? " · " + v.variant : "");
+      // Shopify's extra image rows have a Handle and nothing else.
+      if (v.handle && !v.variant && !v.sku && v.price == null && v.on_hand == null && map.handle != null && !String(r[map.name] ?? "").trim()) return skip(n, v.name || v.handle, "An extra image row from Shopify, with no product details.");
       if (!v.name) return skip(n, "", "No product name.");
       if (bad) return skip(n, title, bad);
       if (dup(v.sku ? "s:" + key(v.sku) : "n:" + key(v.name) + "|" + key(v.variant), n, title, v.sku ? "SKU" : "product")) return;
@@ -236,7 +309,7 @@ export function plan(type, rows, map, have, today) {
 
   if (type === "partners") {
     rows.forEach((r, i) => {
-      const n = i + 1, { v } = read(r);
+      const n = rowNo(r, i), { v } = read(r);
       if (!v.name) return skip(n, "", "No name.");
       if (dup(key(v.name), n, v.name, "name")) return;
       const cur = findPartner(v.name), notes = [];
@@ -253,7 +326,7 @@ export function plan(type, rows, map, have, today) {
   if (type === "orders") {
     const groups = new Map();
     rows.forEach((r, i) => {
-      const n = i + 1, { v, bad } = read(r);
+      const n = rowNo(r, i), { v, bad } = read(r);
       if (!v.order_ref) return skip(n, "", "No order ref.");
       const k = key(v.order_ref);
       if (!groups.has(k)) groups.set(k, { ref: v.order_ref, rows: [], supplier: "", ordered_on: null, currency: "", fx: null, lines: [], notes: [], bad: "" });
@@ -289,7 +362,7 @@ export function plan(type, rows, map, have, today) {
   if (type === "payments") {
     const pays = have.payments ?? [];
     rows.forEach((r, i) => {
-      const n = i + 1, { v, bad } = read(r);
+      const n = rowNo(r, i), { v, bad } = read(r);
       const title = `${v.order_ref || "Row " + n}${v.kind ? " · " + v.kind : ""}`;
       if (!v.order_ref) return skip(n, "", "No order ref.");
       if (bad) return skip(n, title, bad);
@@ -311,7 +384,7 @@ export function plan(type, rows, map, have, today) {
   if (type === "quotes") {
     const quotes = have.squotes ?? [];
     rows.forEach((r, i) => {
-      const n = i + 1, { v, bad } = read(r);
+      const n = rowNo(r, i), { v, bad } = read(r);
       const title = v.item + (v.factory ? " · " + v.factory : "");
       if (!v.item) return skip(n, "", "No product name.");
       if (bad) return skip(n, title, bad);
