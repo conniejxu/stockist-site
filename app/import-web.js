@@ -1,6 +1,6 @@
 // The Supplyist: the Import page. Reads a CSV or Excel file (or pasted rows), shows what would change, then saves.
 // Installed by app.js with a context of its helpers, like scope-web.js. The rules live in import-lib.js.
-import { SPECS, TYPES, MAX_ROWS, parseTable, template, autoMap, hasHeader, plan, summary } from "./import-lib.js";
+import { SPECS, TYPES, MAX_ROWS, decodeText, parseTable, template, autoMap, hasHeader, plan, summary } from "./import-lib.js";
 import { replaceLines } from "./manage-lib.js";
 
 // ---------- Excel (.xlsx): a zip of XML, read with the browser's own unzip. First sheet only. ----------
@@ -64,12 +64,12 @@ export function installImport(C) {
   const dataRows = () => I.header ? I.rows.slice(1) : I.rows;
   // Deleted orders are kept as canceled, so a file that names one makes a new order instead of updating a hidden one.
   const have = () => ({ prods: S.prods, partners: S.partners, purch: S.purch.filter((b) => b.status !== "canceled"), payments: S.payments ?? [], squotes: S.squotes ?? [] });
-  function check() { I.result = I.rows.length ? plan(I.type, dataRows(), I.map, have(), today()) : null; }
+  function check() { I.result = I.rows.length ? plan(I.type, dataRows(), I.map, have(), today(), { decimalComma: I.rows.sep === ";" }) : null; }
   function take(rows, name) {
     I.rows = rows; I.name = name; I.done = null; I.err = "";
     if (!rows.length) { I.err = "We couldn't find any rows in that."; I.result = null; return; }
     I.header = hasHeader(I.type, rows);
-    I.map = I.header ? autoMap(I.type, rows[0]) : Object.fromEntries(SPECS[I.type].fields.slice(0, rows[0].length).map((x, i) => [x.key, i]));
+    I.map = I.header ? autoMap(I.type, rows[0]) : Object.fromEntries(SPECS[I.type].fields.filter((x) => !x.hidden).slice(0, rows[0].length).map((x, i) => [x.key, i]));
     check();
   }
   function reset() { Object.assign(I, { rows: [], map: {}, name: "", result: null, done: null, err: "" }); }
@@ -85,7 +85,7 @@ export function installImport(C) {
     const types = `<div class="seg" id="imT">${TYPES.filter(shows).map((t) => `<button data-t="${t}" class="${I.type === t ? "on" : ""}">${SPECS[t].label}</button>`).join("")}${shows("read") ? `<button data-t="read" class="${I.type === "read" ? "on" : ""}">Order PDF or photo</button>` : ""}</div>`;
     if (I.type === "read") return head + `<div class="card">${types}${readView()}</div>` + readPreview();
     const spec = SPECS[I.type];
-    const cols = `<div class="note">Columns: ${spec.fields.map((x) => esc(x.label) + (x.req ? "*" : "")).join(", ")}. * is needed. ${esc(HINT[I.type])}</div>`;
+    const cols = `<div class="note">Columns: ${spec.fields.filter((x) => !x.hidden).map((x) => esc(x.label) + (x.req ? "*" : "")).join(", ")}. * is needed. ${esc(HINT[I.type])}</div>`;
     const pickers = `<div class="btns"><button class="btn" id="imPick">Choose a file</button><button class="btn ghost" id="imPaste">Paste from a spreadsheet</button><button class="btn ghost" id="imTpl">Download the template</button></div>
       <input type="file" id="imFile" accept=".csv,.tsv,.txt,.xlsx,text/csv" class="hide">
       ${I.paste ? `<label class="f">Copy the rows in your spreadsheet, column names included, and paste them here<textarea id="imText" rows="6" placeholder="Product name&#9;SKU&#9;Price"></textarea></label><div class="btns"><button class="btn" id="imUse">Check these rows</button></div>` : ""}
@@ -98,7 +98,7 @@ export function installImport(C) {
       const opt = (sel) => `<option value="">Not in this file</option>` + hs.map((h, i) => `<option value="${i}" ${sel === i ? "selected" : ""}>${esc(h || "Column " + (i + 1))}</option>`).join("");
       const mapping = `<div class="card"><b>${esc(I.name)}</b><span class="note"> ${dataRows().length} ${dataRows().length === 1 ? "row" : "rows"}</span>
         <label class="note" style="display:block"><input type="checkbox" id="imHead" ${I.header ? "checked" : ""} style="width:auto;margin-right:6px">The first row is column names</label>
-        <div class="imgrid">${spec.fields.map((x) => `<label class="f">${esc(x.label)}${x.req ? "*" : ""}<select data-map="${x.key}">${opt(I.map[x.key])}</select></label>`).join("")}</div></div>`;
+        <div class="imgrid">${spec.fields.filter((x) => !x.hidden || I.map[x.key] != null).map((x) => `<label class="f">${esc(x.label)}${x.req ? "*" : ""}<select data-map="${x.key}">${opt(I.map[x.key])}</select></label>`).join("")}</div></div>`;
       const go = r.counts.new + r.counts.update;
       const list = r.error ? `<div class="card"><div class="msg" style="color:var(--down)">${esc(r.error)}</div></div>` : `<div class="card tw"><b>${esc(summary(r.counts, spec.one))}</b>
         <table style="margin-top:8px"><tr><th>Row</th><th>${esc(spec.label)}</th><th></th><th>Notes</th></tr>${r.items.slice(0, 300).map((it) => `<tr><td>${it.rows.length > 1 ? it.rows[0] + "–" + it.rows[it.rows.length - 1] : it.rows[0]}</td><td>${esc(it.title)}${it.data?.lines ? `<small>${it.data.lines.length} ${it.data.lines.length === 1 ? "line" : "lines"}</small>` : ""}</td><td><span class="pill ${ACT[it.action][0]}">${ACT[it.action][1]}</span></td><td><small>${esc([it.why, ...it.notes].filter(Boolean).join(" "))}</small></td></tr>`).join("")}</table>
@@ -216,7 +216,7 @@ export function installImport(C) {
       const file = e.target.files[0]; if (!file) return;
       try {
         if (file.size > 5e6) throw new Error("That file is over 5 MB. Split it into smaller files.");
-        const rows = /\.xlsx$/i.test(file.name) ? await readXlsx(await file.arrayBuffer()) : /\.xls$/i.test(file.name) ? null : parseTable(await file.text());
+        const rows = /\.xlsx$/i.test(file.name) ? await readXlsx(await file.arrayBuffer()) : /\.xls$/i.test(file.name) ? null : parseTable(decodeText(new Uint8Array(await file.arrayBuffer())));
         if (!rows) throw new Error("Older .xls files can't be read here. Save it as .xlsx or CSV and try again.");
         take(rows, file.name);
       } catch (err) { reset(); I.err = err.message || "We couldn't read that file."; }
